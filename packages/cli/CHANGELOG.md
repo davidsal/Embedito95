@@ -1,5 +1,13 @@
 # embedito95-cli
 
+## 1.1.2
+
+### Patch Changes
+
+- 4830cad: Stop reporting implicit numeric conversions as diagnostics; the loss of precision, sign or range is now reported on hover only, next to the converted argument.
+- Updated dependencies [4830cad]
+  - embedito95-core@0.4.1
+
 ## 1.1.1
 
 ### Patch Changes
