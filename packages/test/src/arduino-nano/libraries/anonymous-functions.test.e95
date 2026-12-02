@@ -1,0 +1,179 @@
+// An anonymous object literal may hold functions without a declared `type`.
+// The struct field is a function POINTER with the inferred signature, never a
+// word-typed field, so `object.field(args)` calls through the pointer.
+
+import { getMillis, getMillis as millis } from '@embedito95/time'
+
+const addOne = (value: i16): i16 => {
+    return value + 1
+}
+
+const describe = (name: string, active: boolean): string => {
+    if (active) {
+        return name
+    }
+    return name
+}
+
+// A data-only module-level literal is a shared handle, not a synthesized
+// function-pointer struct.
+const origin = { x: 0, y: 0 }
+
+// Module-level literal: the constant keeps the synthesized struct type, so the
+// function field is a pointer and not the word type.
+const moduleReference = { apply: addOne }
+const moduleInline = {
+    apply: (value: i16): i16 => {
+        return value + 2
+    }
+}
+
+// Returned literals without a declared type infer an anonymous shape.
+const buildReference = () => {
+    return { apply: addOne }
+}
+
+const buildInline = () => {
+    return {
+        apply: (value: i16): i16 => {
+            return value * 2
+        }
+    }
+}
+
+// A field function without a return annotation infers its real return type.
+const addOneInferred = (value: i16) => {
+    return value + 1
+}
+
+const inferredReference = { apply: addOneInferred }
+const inferredInline = {
+    apply: (value: i16) => {
+        return value * 3
+    }
+}
+
+// An imported function is a function reference too: its signature comes from the
+// library definition, and a `const` alias is followed through to it.
+const alias = millis
+const importedReader = { read: millis }
+const aliasReader = { read: alias }
+
+// An alias to a local function is also a real function pointer.
+const localFunctionAlias = addOne
+const localAliasHolder = { apply: localFunctionAlias }
+
+// A function reference with no valued return is void, both inline and by
+// reference, so the field is `void (*apply)(i16)`.
+const notify = (value: i16) => {
+    if (value > 0) {
+        addOne(value)
+    }
+}
+
+const voidReference = { apply: notify }
+const voidInline = {
+    apply: (value: i16) => {
+        if (value > 0) {
+            addOne(value)
+        }
+    }
+}
+
+// A function-typed parameter in another function must not leak into module
+// scope: `shadowReader` still references the imported `millis`, not the `i16`
+// parameter of `shadowed`. Inside `shadowed` the literal and the call use the
+// local parameter, not `core_time::getMillis`.
+const shadowed = (millis: (value: i16) => i16): i16 => {
+    const shadowInner = { read: millis }
+    return shadowInner.read(millis(1))
+}
+
+const shadowReader = { read: millis }
+
+// A block-local `const` with an imported name shadows the import only inside its
+// block: the literal field keeps the local function pointer, and the call
+// outside the block still resolves to the import.
+const blockShadow = () => {
+    if (getMillis() > 0) {
+        const getMillis = addOne
+        const blockReader = { apply: getMillis }
+        blockReader.apply(1)
+    }
+    getMillis()
+}
+
+// An import WITHOUT an alias is shadowed the same way: the local parameter wins,
+// so the call keeps its own arity and gets no library default injected.
+const shadowCall = (getMillis: (value: i16) => void): void => {
+    getMillis(1)
+    return
+}
+
+const setup = () => {}
+
+const main = () => {
+    setup()
+
+    // Inline function and reference with an i16 signature.
+    const inlineAdder = {
+        apply: (value: i16): i16 => {
+            return value * 2
+        }
+    }
+    const referenceAdder = { apply: addOne }
+    inlineAdder.apply(3)
+    referenceAdder.apply(4)
+
+    // Inline function and reference with a mixed signature.
+    const inlineDescriber = {
+        describe: (name: string, active: boolean): string => {
+            if (active) {
+                return name
+            }
+            return name
+        }
+    }
+    const referenceDescriber = { describe: describe }
+    inlineDescriber.describe("inline", true)
+    referenceDescriber.describe("reference", false)
+
+    moduleReference.apply(5)
+    moduleInline.apply(6)
+    buildReference().apply(7)
+    buildInline().apply(8)
+
+    addOne(origin.x + origin.y)
+    inferredReference.apply(9)
+    inferredInline.apply(10)
+
+    // Imported function and its aliases keep the real `u32` signature.
+    importedReader.read()
+    aliasReader.read()
+
+    // A local function alias keeps its own signature.
+    localAliasHolder.apply(13)
+
+    // A local object literal (not only a module constant) keeps the imported
+    // signature, including when it is nested.
+    const localReader = { read: millis }
+    localReader.read()
+    const localAlias = millis
+    const localAliasReader = { read: localAlias }
+    localAliasReader.read()
+    const nestedReader = { inner: { read: millis } }
+    nestedReader.inner.read()
+
+    // The shadowing parameter of `shadowed` does not change this signature.
+    shadowReader.read()
+    blockShadow()
+    shadowed(addOne)
+    shadowCall(notify)
+    getMillis()
+
+    // Void function fields.
+    voidReference.apply(11)
+    voidInline.apply(12)
+}
+
+main()

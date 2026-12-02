@@ -227,8 +227,13 @@ const renderAsExpression = (node, context, lines) => {
 export const renderExpression = (node, context, lines) => {
 	switch (node?.type) {
 		case AST_NODE.identifier: {
-			const originalName =
-				context.resolveImportedName?.(node.name) ?? node.name;
+			// A local binding (parameter, declaration or alias) shadows any import
+			// of the same name, so the emitted identifier must stay local.
+			const hasLocalBinding =
+				context.hasVisibleLocalBinding?.(node.name, node.loc) ?? false;
+			const originalName = hasLocalBinding
+				? node.name
+				: (context.resolveImportedName?.(node.name) ?? node.name);
 			if (
 				context.narrowingRegions &&
 				isNarrowedAt(node.name, node.loc, context.narrowingRegions)
@@ -238,7 +243,9 @@ export const renderExpression = (node, context, lines) => {
 					return `${originalName}.value`;
 				}
 			}
-			const namespace = context.importNamespaces?.get(originalName);
+			const namespace = hasLocalBinding
+				? null
+				: context.importNamespaces?.get(originalName);
 			if (namespace) {
 				return `${namespace}::${originalName}`;
 			}

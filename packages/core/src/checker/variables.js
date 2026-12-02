@@ -12,6 +12,7 @@ export const resolveVariableType = (
 	resolveCallType,
 	wordSize,
 	objectTypes,
+	resolveImportedFunction = null,
 ) => {
 	const declaration = getDeclaration(statement);
 	if (!declaration) {
@@ -32,6 +33,7 @@ export const resolveVariableType = (
 		resolveCallType,
 		wordSize,
 		objectTypes,
+		resolveImportedFunction,
 	);
 };
 
@@ -107,6 +109,7 @@ const handleCollectEnter = (state, node) => {
 			state.resolveCallType,
 			state.wordSize,
 			state.objectTypes,
+			state.resolveImportedFunction,
 		);
 		registerScopedType(state, name, type);
 	}
@@ -142,6 +145,7 @@ export const collectVariableTypes = (
 	resolveCallType,
 	wordSize,
 	objectTypes,
+	resolveImportedFunction = null,
 ) => {
 	const state = {
 		ast,
@@ -149,6 +153,7 @@ export const collectVariableTypes = (
 		resolveCallType,
 		wordSize,
 		objectTypes,
+		resolveImportedFunction,
 		flatTypes: new Map(),
 		rootScope: createScope(null, ast.loc ?? null),
 		scopeStack: [],

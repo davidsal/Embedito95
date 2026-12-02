@@ -112,6 +112,7 @@ export const check = (ast, libs = {}) => {
 			resolveLibraryCallType,
 			wordSize,
 			objectTypes,
+			(name) => libFunctionDefinitions[resolveImportedName(name)],
 		);
 	const narrowingRegions = collectNullNarrowing(ast);
 

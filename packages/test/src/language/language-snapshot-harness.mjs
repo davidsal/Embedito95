@@ -9,6 +9,7 @@ import {
 	AST_NODE,
 	buildLibraryFunctionDefinitions,
 	check,
+	collectImportAliases,
 	collectLibraryModuleInfo,
 	collectObjectLiteralTypes,
 	DEFAULT_WORD_SIZE,
@@ -192,6 +193,7 @@ export const readLibraryContext = ({
 	return {
 		libraries,
 		resolveLibraryCallType: resolveLibraryCallType.bind(null, definitions),
+		resolveImportedFunction: (name) => definitions[name],
 		objectTypes: moduleInfo.objectTypes,
 	};
 };
@@ -310,12 +312,19 @@ const resolveExpressionProbe = (
 export const renderLibraryCase = (testCase, context) => {
 	const source = `${testCase.body}\n`;
 	const { ast, errors } = checkSource(source, context.libraries);
+	const importAliases = collectImportAliases(ast);
+	const resolveImportedFunction = context.resolveImportedFunction
+		? (name) => {
+				return context.resolveImportedFunction(importAliases.get(name) ?? name);
+			}
+		: null;
 	const { variableTypes, resolveCallType } = resolveProjectTypes(
 		ast,
 		resolveWordDataType(DEFAULT_WORD_SIZE),
 		context.resolveLibraryCallType,
 		DEFAULT_WORD_SIZE,
 		context.objectTypes,
+		resolveImportedFunction,
 	);
 
 	const diagnosticLines = errors.map((error) => {

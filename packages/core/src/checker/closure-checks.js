@@ -8,7 +8,193 @@ import {
 	resolveDeclaredReturnType,
 	resolveReturnedMethodExpression,
 } from "./closure-analysis.js";
+import {
+	findReferencedFunctionExpression,
+	resolveAnonymousFunctionReturnType,
+} from "./expression-objects.js";
+import { collectFreeNames } from "./object-method-validation.js";
 import { walk } from "./walk.js";
+
+// The variable a literal initializes (`const holder = { … }`) names the object
+// itself, so an inline function that references it would read its own state.
+const collectObjectLiteralBindings = (ast) => {
+	const bindings = new Map();
+	walk(ast, {
+		enter: (node) => {
+			if (node.type !== AST_NODE.variableDeclaration) {
+				return;
+			}
+			const declaration = node.declarations?.[0];
+			if (
+				declaration?.init?.type === AST_NODE.objectLiteral &&
+				declaration.id?.name
+			) {
+				bindings.set(declaration.init, declaration.id.name);
+			}
+		},
+	});
+	return bindings;
+};
+
+// Names a function binds in its OWN scope: parameters and declarations,
+// including nested blocks but NOT nested functions (their locals are not visible
+// here). Used both for the enclosing function's locals and for the inline
+// function's own bindings.
+const collectFunctionLocalNames = (functionExpression) => {
+	const names = new Set();
+	for (const param of functionExpression.params ?? []) {
+		if (param?.name) {
+			names.add(param.name);
+		}
+	}
+	walk(functionExpression.body, {
+		enter: (node) => {
+			if (node.type === AST_NODE.functionExpression) {
+				return false;
+			}
+			if (node.type !== AST_NODE.variableDeclaration) {
+				return undefined;
+			}
+			for (const declaration of node.declarations ?? []) {
+				if (declaration?.id?.name) {
+					names.add(declaration.id.name);
+				}
+			}
+			return undefined;
+		},
+	});
+	return names;
+};
+
+const collectFunctionFreeNames = (functionExpression) => {
+	const freeNames = new Set();
+	collectFreeNames(
+		functionExpression,
+		collectFunctionLocalNames(functionExpression),
+		freeNames,
+	);
+	return freeNames;
+};
+
+const reportAnonymousFunctionCapture = (
+	property,
+	ownName,
+	localNames,
+	errors,
+) => {
+	const freeNames = collectFunctionFreeNames(property.value);
+	if (ownName && freeNames.has(ownName)) {
+		errors.push(
+			makeDiagnostic({
+				code: ERROR_CODE.anonymousObjectFunctionSelfReference,
+				params: { property: property.key, name: ownName },
+				location: property.loc ?? property.value.loc,
+			}),
+		);
+		return;
+	}
+	if (localNames && [...freeNames].some((name) => localNames.has(name))) {
+		errors.push(
+			makeDiagnostic({
+				code: ERROR_CODE.anonymousObjectFunctionCapture,
+				params: { property: property.key },
+				location: property.loc ?? property.value.loc,
+			}),
+		);
+	}
+};
+
+const canInferFunctionReturnType = (functionExpression, state) => {
+	if (functionExpression.returnType?.name) {
+		return true;
+	}
+	const returnType = resolveAnonymousFunctionReturnType(
+		functionExpression,
+		state.context.resolveVariableNameType,
+		state.context.resolveCallType,
+		state.context.wordSize,
+		state.ast,
+		state.objectTypes,
+	);
+	return Boolean(returnType);
+};
+
+const reportAnonymousFunctionReturnType = (
+	property,
+	referenced,
+	state,
+	errors,
+) => {
+	if (canInferFunctionReturnType(referenced, state)) {
+		return;
+	}
+	errors.push(
+		makeDiagnostic({
+			code: ERROR_CODE.anonymousObjectFunctionReturnTypeRequired,
+			params: { property: property.key },
+			location: property.loc ?? referenced.loc,
+		}),
+	);
+};
+
+// An anonymous object has no `type` and no receiver, so an inline function may
+// only use its own parameters, module-level values and builtins. Capturing a
+// local of the enclosing scope (or the object's own binding) would need a real
+// closure and cannot be emitted as a function pointer.
+const checkAnonymousObjectFunctions = (state) => {
+	const { ast, errors, objectLiteralTypeMap } = state;
+	const bindings = collectObjectLiteralBindings(ast);
+	const localNamesStack = [];
+	walk(ast, {
+		enter: (node) => {
+			if (node.type === AST_NODE.functionExpression) {
+				localNamesStack.push(collectFunctionLocalNames(node));
+				return;
+			}
+			if (node.type !== AST_NODE.objectLiteral) {
+				return;
+			}
+			if (objectLiteralTypeMap?.get(node)) {
+				return;
+			}
+			const localNames = localNamesStack[localNamesStack.length - 1] ?? null;
+			const ownName = bindings.get(node) ?? null;
+			for (const property of node.properties ?? []) {
+				if (property.value?.type === AST_NODE.functionExpression) {
+					reportAnonymousFunctionCapture(property, ownName, localNames, errors);
+					reportAnonymousFunctionReturnType(
+						property,
+						property.value,
+						state,
+						errors,
+					);
+					continue;
+				}
+				if (property.value?.type !== AST_NODE.identifier) {
+					continue;
+				}
+				const referenced = findReferencedFunctionExpression(
+					ast,
+					property.value.name,
+					property.value.loc,
+				);
+				if (referenced) {
+					reportAnonymousFunctionReturnType(
+						property,
+						referenced,
+						state,
+						errors,
+					);
+				}
+			}
+		},
+		exit: (node) => {
+			if (node.type === AST_NODE.functionExpression) {
+				localNamesStack.pop();
+			}
+		},
+	});
+};
 
 const isClosureDeclaration = (node) => {
 	return (
@@ -270,4 +456,5 @@ export const checkClosureUsage = (state) => {
 	);
 	checkClosureFactoryStatements(factories, errors);
 	checkReturnedMethodValues(state);
+	checkAnonymousObjectFunctions(state);
 };

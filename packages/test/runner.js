@@ -18,6 +18,7 @@ import { runCastContextChecks } from "./cast-context-checks.js";
 import { runCliProjectChecks } from "./cli-project-checks.js";
 import { runClosureFactoryChecks } from "./closure-factory-checks.js";
 import { runCodegenHermeticChecks } from "./codegen-hermetic-checks.js";
+import { runCodegenLibraryPrototypeChecks } from "./codegen-library-prototype-checks.js";
 import { runConfigIncludeChecks } from "./config-include-checks.js";
 import { runConsoleChecks } from "./console-checks.js";
 import {
@@ -30,6 +31,7 @@ import {
 	CLI_PROJECT_UNIT_CHECKS_GROUP,
 	CLOSURE_FACTORY_UNIT_CHECKS_GROUP,
 	CODEGEN_HERMETIC_UNIT_CHECKS_GROUP,
+	CODEGEN_LIBRARY_PROTOTYPE_UNIT_CHECKS_GROUP,
 	CONFIG_INCLUDE_UNIT_CHECKS_GROUP,
 	CONSOLE_UNIT_CHECKS_GROUP,
 	CORE_SURFACE_UNIT_CHECKS_GROUP,
@@ -59,6 +61,7 @@ import {
 	REGISTRY_INT128_NEGATION_UNIT_CHECKS_GROUP,
 	REGISTRY_POST_INSTALL_UNIT_CHECKS_GROUP,
 	REGISTRY_STM32_PARALLEL_COMPILE_UNIT_CHECKS_GROUP,
+	SHADOWING_CODEGEN_UNIT_CHECKS_GROUP,
 	SHARED_CONSTANTS_UNIT_CHECKS_GROUP,
 	SNAPSHOT_DIRECTORY_NAME,
 	SNAPSHOT_STATUS,
@@ -112,6 +115,7 @@ import { runRegistryEnumResolutionChecks } from "./registry-enum-resolution-chec
 import { runRegistryInt128NegationChecks } from "./registry-int128-negation-checks.js";
 import { runRegistryPostInstallChecks } from "./registry-post-install-checks.js";
 import { printGroupStatus, reportUnitChecks } from "./reporting.js";
+import { runShadowingCodegenChecks } from "./shadowing-codegen-checks.js";
 import { runSharedConstantsChecks } from "./shared-constants-checks.js";
 import { processSnapshotFile, snapshotBuild } from "./snapshot-comparison.js";
 import { listFormatterSnapshots } from "./src/formatter/generate-formatter-snapshots.mjs";
@@ -339,6 +343,20 @@ export const run = async () => {
 	const closureFactoryResults = runClosureFactoryChecks();
 	reportUnitChecks(CLOSURE_FACTORY_UNIT_CHECKS_GROUP, closureFactoryResults);
 	collectMismatches(closureFactoryResults, mismatches);
+
+	const codegenLibraryPrototypeResults = runCodegenLibraryPrototypeChecks();
+	reportUnitChecks(
+		CODEGEN_LIBRARY_PROTOTYPE_UNIT_CHECKS_GROUP,
+		codegenLibraryPrototypeResults,
+	);
+	collectMismatches(codegenLibraryPrototypeResults, mismatches);
+
+	const shadowingCodegenResults = await runShadowingCodegenChecks();
+	reportUnitChecks(
+		SHADOWING_CODEGEN_UNIT_CHECKS_GROUP,
+		shadowingCodegenResults,
+	);
+	collectMismatches(shadowingCodegenResults, mismatches);
 
 	const lintPolicyResults = runLintPolicyChecks();
 	reportUnitChecks(LINT_POLICY_UNIT_CHECKS_GROUP, lintPolicyResults);

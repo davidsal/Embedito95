@@ -21,7 +21,11 @@ export {
 } from "./closure-analysis.js";
 export { collectFunctionDeclarations } from "./declaration-accessors.js";
 export { resolveAssignmentTruncation } from "./expression-assignment.js";
-export { collectObjectLiteralTypes } from "./expression-objects.js";
+export {
+	collectObjectLiteralTypes,
+	hasVisibleLocalBinding,
+	resolveVisibleReferenceBinding,
+} from "./expression-objects.js";
 export {
 	resolveExpressionType,
 	resolveMemberCallType,
@@ -50,6 +54,7 @@ export {
 	resolveNarrowedTypeAt,
 } from "./narrowing.js";
 export {
+	decodeFunctionType,
 	decodeObjectShape,
 	isObjectShapeType,
 } from "./object-shapes.js";

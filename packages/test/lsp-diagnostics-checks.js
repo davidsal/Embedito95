@@ -24,7 +24,10 @@ import {
 import { ASYNC_TASK_DECLARATION } from "./async-task-type-parser-checks.js";
 import { SNAPSHOT_STATUS } from "./constants.js";
 import { expectEqual } from "./reporting.js";
-import { CORE_LIBRARY_DIRECTORY } from "./src/language/language-snapshot-harness.mjs";
+import {
+	CORE_LIBRARY_DIRECTORY,
+	createLibraries,
+} from "./src/language/language-snapshot-harness.mjs";
 
 const LSP_SEVERITY = {
 	error: 1,
@@ -101,6 +104,63 @@ const CALL_TARGET_SOURCE = [
 	"    setup()",
 	"    const n = 1",
 	"    const m = n()",
+	"}",
+	"main()",
+].join("\n");
+const SHADOW_LIBRARY_PACKAGE = "@embedito95/fake-clock";
+const SHADOW_LIBRARIES = createLibraries({
+	knownLibraries: new Set([SHADOW_LIBRARY_PACKAGE]),
+	libraryExports: { [SHADOW_LIBRARY_PACKAGE]: new Set(["millis"]) },
+	libraryFunctions: {
+		[SHADOW_LIBRARY_PACKAGE]: {
+			millis: { params: [], returnType: "u32" },
+		},
+	},
+});
+const SHADOWED_PARAMETER_CALL_SOURCE = [
+	`import { millis } from '${SHADOW_LIBRARY_PACKAGE}'`,
+	"const shadowWithParameter = (millis: i16) => {",
+	"    millis(1)",
+	"}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    shadowWithParameter(1)",
+	"}",
+	"main()",
+].join("\n");
+const REPEATED_FUNCTION_NAME_PARAMETER_SOURCE = [
+	"const f = (f: i16) => {",
+	"    return f",
+	"}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    f(1)",
+	"}",
+	"main()",
+].join("\n");
+const BLOCK_SHADOW_SOURCE = [
+	`import { millis } from '${SHADOW_LIBRARY_PACKAGE}'`,
+	"const addOne = (value: u32): u32 => { return value }",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    if (millis() > 0) {",
+	"        const millis: u32 = 3",
+	"        addOne(millis)",
+	"    }",
+	"}",
+	"main()",
+].join("\n");
+const IMPORTED_REFERENCE_FIELD_SOURCE = [
+	`import { millis } from '${SHADOW_LIBRARY_PACKAGE}'`,
+	"const addOne = (value: u32): u32 => { return value }",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const reader = { read: millis }",
+	"    addOne(reader.read())",
 	"}",
 	"main()",
 ].join("\n");
@@ -785,6 +845,86 @@ const checkCallTargetLspDiagnostic = () => {
 	);
 };
 
+const checkShadowedParameterCallLspDiagnostic = async () => {
+	const diagnostics = await computeDiagnostics(
+		SHADOWED_PARAMETER_CALL_SOURCE,
+		null,
+		SHADOW_LIBRARIES,
+		false,
+		true,
+	);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	return expectEqual(
+		"LSP shows a call on the shadowing parameter at the callee",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic?.severity,
+			errorDiagnostic
+				? `${errorDiagnostic.range.start.line + 1}:${errorDiagnostic.range.start.character + 1}-${errorDiagnostic.range.end.character + 1}`
+				: "none",
+		].join("|"),
+		[1, ERROR_CODE.callTargetNotCallable, LSP_SEVERITY.error, "3:5-11"].join(
+			"|",
+		),
+	);
+};
+
+const checkRepeatedFunctionNameParameterLspDiagnostic = async () => {
+	const diagnostics = await computeDiagnostics(
+		REPEATED_FUNCTION_NAME_PARAMETER_SOURCE,
+		null,
+		{},
+		false,
+		true,
+	);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	return expectEqual(
+		"LSP shows a parameter that repeats the function name at the parameter range",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic?.severity,
+			errorDiagnostic
+				? `${errorDiagnostic.range.start.line + 1}:${errorDiagnostic.range.start.character + 1}-${errorDiagnostic.range.end.character + 1}`
+				: "none",
+		].join("|"),
+		[1, ERROR_CODE.duplicateDeclaration, LSP_SEVERITY.error, "1:12-13"].join(
+			"|",
+		),
+	);
+};
+
+const checkBlockShadowLspDiagnostics = async () => {
+	const diagnostics = await computeDiagnostics(
+		BLOCK_SHADOW_SOURCE,
+		null,
+		SHADOW_LIBRARIES,
+		false,
+		true,
+	);
+	return expectEqual(
+		"LSP reports no diagnostic when a block-local shadows an import",
+		countErrorDiagnostics(diagnostics),
+		0,
+	);
+};
+
+const checkImportedReferenceFieldLspDiagnostics = async () => {
+	const diagnostics = await computeDiagnostics(
+		IMPORTED_REFERENCE_FIELD_SOURCE,
+		null,
+		SHADOW_LIBRARIES,
+		false,
+		true,
+	);
+	return expectEqual(
+		"LSP reports no diagnostic for an imported function used as a literal field",
+		countErrorDiagnostics(diagnostics),
+		0,
+	);
+};
+
 const checkDanglingMemberParserErrorKeepsNextStatement = () => {
 	const templateResult = parseSource(DANGLING_MEMBER_TEMPLATE_SOURCE);
 	const templateError = templateResult.errors[0];
@@ -1157,6 +1297,10 @@ export const runLspDiagnosticsChecks = async () => {
 		checkAsyncTaskMemberAccessLspDiagnostic(),
 		checkAsyncTaskArgumentLspDiagnostic(),
 		checkCallTargetLspDiagnostic(),
+		await checkShadowedParameterCallLspDiagnostic(),
+		await checkRepeatedFunctionNameParameterLspDiagnostic(),
+		await checkBlockShadowLspDiagnostics(),
+		await checkImportedReferenceFieldLspDiagnostics(),
 		checkUnconvertibleInterpolationLspDiagnostic(),
 		checkCompoundLiteralInterpolationLspDiagnostic(),
 		checkConvertibleInterpolationLspDiagnostics(),

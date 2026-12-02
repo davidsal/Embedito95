@@ -11,6 +11,7 @@ export const collectUserFunctionReturnTypes = (
 	resolveCallType,
 	wordSize,
 	objectTypes,
+	resolveImportedFunction = null,
 ) => {
 	const returnTypes = new Map();
 
@@ -23,6 +24,7 @@ export const collectUserFunctionReturnTypes = (
 			wordSize,
 			ast,
 			objectTypes,
+			resolveImportedFunction,
 		);
 		const declaredType = declaration.init.returnType?.name;
 		const type = declaredType ?? inferred.type;
@@ -117,6 +119,7 @@ export const resolveProjectTypes = (
 	resolveLibraryCallType,
 	wordSize,
 	objectTypes,
+	resolveLibraryFunction = null,
 ) => {
 	const makeResolver = (callTypes) => {
 		return (name, argumentTypes = []) => {
@@ -130,6 +133,7 @@ export const resolveProjectTypes = (
 		resolveLibraryCallType,
 		wordSize,
 		objectTypes,
+		resolveLibraryFunction,
 	);
 	let userFunctionReturnTypes = collectUserFunctionReturnTypes(
 		ast,
@@ -137,6 +141,7 @@ export const resolveProjectTypes = (
 		resolveLibraryCallType,
 		wordSize,
 		objectTypes,
+		resolveLibraryFunction,
 	);
 	let callTypes = wrapAsyncCallTypes(ast, userFunctionReturnTypes);
 	variableTypes = collectVariableTypes(
@@ -145,6 +150,7 @@ export const resolveProjectTypes = (
 		makeResolver(callTypes),
 		wordSize,
 		objectTypes,
+		resolveLibraryFunction,
 	);
 	userFunctionReturnTypes = collectUserFunctionReturnTypes(
 		ast,
@@ -152,6 +158,7 @@ export const resolveProjectTypes = (
 		makeResolver(callTypes),
 		wordSize,
 		objectTypes,
+		resolveLibraryFunction,
 	);
 	callTypes = wrapAsyncCallTypes(ast, userFunctionReturnTypes);
 	variableTypes = collectVariableTypes(
@@ -160,6 +167,7 @@ export const resolveProjectTypes = (
 		makeResolver(callTypes),
 		wordSize,
 		objectTypes,
+		resolveLibraryFunction,
 	);
 
 	return {

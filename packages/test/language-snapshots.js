@@ -1,3 +1,4 @@
+import { listAnonymousObjectFunctionSnapshots } from "./src/language/generate-anonymous-object-functions.mjs";
 import { listArbitraryUnionSnapshots } from "./src/language/generate-arbitrary-unions.mjs";
 import { listAsyncUsageSnapshots } from "./src/language/generate-async-usage.mjs";
 import { listCapturedFieldAccessSnapshots } from "./src/language/generate-captured-field-access.mjs";
@@ -35,6 +36,7 @@ import { listVariableScopingSnapshots } from "./src/language/generate-variable-s
 export const listLanguageSnapshots = () => {
 	return [
 		...listTypeTableSnapshots(),
+		...listAnonymousObjectFunctionSnapshots(),
 		...listArbitraryUnionSnapshots(),
 		...listFunctionReturnTypeSnapshots(),
 		...listGpioLibrarySnapshots(),

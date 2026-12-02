@@ -1,7 +1,9 @@
 import {
+	decodeFunctionType,
 	getNonNullableType,
 	isNullableType,
 	isNullLiteralNode,
+	isObjectShapeType,
 } from "../checker/index.js";
 import { AST_NODE, DATA_TYPE } from "../constants.js";
 import { isFloatType } from "./c-types.js";
@@ -14,6 +16,7 @@ import {
 } from "./declaration-render.js";
 import { renderExpression } from "./expression.js";
 import { renderParameterDeclaration } from "./function-pointer.js";
+import { renderTypedObjectLiteral } from "./object-literal-render.js";
 import {
 	renderOptionalNull,
 	renderOptionalWrap,
@@ -116,6 +119,21 @@ const resolveReturnFloatContext = (returnType) => {
 	return isFloatType(nonNullType) ? nonNullType : null;
 };
 
+const renderReturnedAnonymousObject = (
+	argument,
+	returnType,
+	context,
+	lines,
+) => {
+	if (
+		argument?.type !== AST_NODE.objectLiteral ||
+		!isObjectShapeType(returnType)
+	) {
+		return null;
+	}
+	return renderTypedObjectLiteral(argument, returnType, context, lines);
+};
+
 const renderReturnStatement = (node, context, lines) => {
 	const savedFloatContext = context.floatContext;
 	context.floatContext = resolveReturnFloatContext(context.functionReturnType);
@@ -150,13 +168,15 @@ const renderReturnStatementBody = (node, context, lines) => {
 			makeThisMethodResolver(context),
 			context.objectTypes,
 		);
-		const rendered = renderGroupedExpression(argument, context, lines);
+		const nonNullType = getNonNullableType(returnType);
+		const rendered =
+			renderReturnedAnonymousObject(argument, nonNullType, context, lines) ??
+			renderGroupedExpression(argument, context, lines);
 		if (isNullableType(argumentType)) {
 			lines.push(`return ${rendered};`);
 			return;
 		}
 		const entry = resolveOptionalEntry(returnType, context);
-		const nonNullType = getNonNullableType(returnType);
 		const renderedValue =
 			entry.isHandle && argument?.type === AST_NODE.objectLiteral
 				? `${context.toCType(nonNullType)}(${context.objectStorageCType(nonNullType)}${rendered})`
@@ -166,7 +186,9 @@ const renderReturnStatementBody = (node, context, lines) => {
 		);
 		return;
 	}
-	const rendered = renderGroupedExpression(argument, context, lines);
+	const rendered =
+		renderReturnedAnonymousObject(argument, returnType, context, lines) ??
+		renderGroupedExpression(argument, context, lines);
 	if (
 		argument?.type === AST_NODE.objectLiteral &&
 		context.isObjectHandle?.(returnType)
@@ -251,6 +273,7 @@ export const renderFunctionExpression = (
 	const returnType =
 		functionExpression.returnType?.name ??
 		methodDefinition?.returnType ??
+		decodeFunctionType(methodDefinition?.type)?.returnType ??
 		DATA_TYPE.void;
 	const savedReturnType = context.functionReturnType;
 	context.functionReturnType = returnType;

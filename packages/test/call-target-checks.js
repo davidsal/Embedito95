@@ -34,6 +34,7 @@ import {
 	CLI_PATH,
 	NODE_EXECUTABLE,
 } from "./constants.js";
+import { createProject } from "./project-setup.js";
 import { expectEqual } from "./reporting.js";
 import {
 	checkSource,
@@ -44,12 +45,22 @@ const runProcess = promisify(execFile);
 
 const TIMER_LIBRARY_NAME = "@embedito95/fake-timer";
 const DEVICE_LIBRARY_NAME = "@embedito95/fake-device";
+const CLOCK_LIBRARY_NAME = "@embedito95/fake-clock";
+const TIME_LIBRARY_NAME = "@embedito95/time";
+const BUILD_PLATFORM_NAME = "arduino-nano";
 
 const LIBRARIES = createLibraries({
-	knownLibraries: new Set([TIMER_LIBRARY_NAME, DEVICE_LIBRARY_NAME]),
+	knownLibraries: new Set([
+		TIMER_LIBRARY_NAME,
+		DEVICE_LIBRARY_NAME,
+		CLOCK_LIBRARY_NAME,
+		TIME_LIBRARY_NAME,
+	]),
 	libraryExports: {
 		[TIMER_LIBRARY_NAME]: new Set(["sleep"]),
 		[DEVICE_LIBRARY_NAME]: new Set(["getDevice"]),
+		[CLOCK_LIBRARY_NAME]: new Set(["millis"]),
+		[TIME_LIBRARY_NAME]: new Set(["getMillis"]),
 	},
 	libraryFunctions: {
 		[TIMER_LIBRARY_NAME]: {
@@ -60,6 +71,12 @@ const LIBRARIES = createLibraries({
 		},
 		[DEVICE_LIBRARY_NAME]: {
 			getDevice: { params: [], returnType: "Device" },
+		},
+		[CLOCK_LIBRARY_NAME]: {
+			millis: { params: [], returnType: "u32" },
+		},
+		[TIME_LIBRARY_NAME]: {
+			getMillis: { params: [], returnType: "u32" },
 		},
 	},
 	libraryObjectTypes: {
@@ -79,6 +96,8 @@ const LIBRARIES = createLibraries({
 
 const TIMER_IMPORT = `import { sleep } from '${TIMER_LIBRARY_NAME}'`;
 const DEVICE_IMPORT = `import { getDevice } from '${DEVICE_LIBRARY_NAME}'`;
+const CLOCK_IMPORT = `import { millis } from '${CLOCK_LIBRARY_NAME}'`;
+const CLOCK_ALIAS_IMPORT = `import { millis as clock } from '${CLOCK_LIBRARY_NAME}'`;
 
 const PROGRAM_PREFIX = ASYNC_TASK_DECLARATION;
 const CALLEE_LOCATION_MARKER = {
@@ -91,6 +110,9 @@ const CALLEE_LOCATION_MARKER = {
 	asyncTask: "persona()",
 	localReference: "reference()",
 	libraryReference: "reference()",
+	shadowedParameter: "millis(1)",
+	shadowedLocal: "millis(1)",
+	shadowedAlias: "clock(1)",
 };
 
 const buildProgram = (topLevelLines, bodyLines) => {
@@ -168,6 +190,35 @@ const LOCAL_FUNCTION_SOURCE = buildProgram(
 );
 
 const LIBRARY_FUNCTION_SOURCE = buildProgram([TIMER_IMPORT], ["    sleep(1)"]);
+
+// A local binding (a parameter, a local or an import alias) shadows an imported
+// function of the same name. Calling the shadowing `i16` must report a non
+// callable callee instead of silently emitting `millis(1)` in C++.
+const SHADOWED_PARAMETER_SOURCE = buildProgram(
+	[CLOCK_IMPORT, "const shadowWithParameter = (millis: i16) => { millis(1) }"],
+	["    shadowWithParameter(1)"],
+);
+
+const SHADOWED_LOCAL_SOURCE = buildProgram(
+	[CLOCK_IMPORT],
+	["    const millis: i16 = 3", "    millis(1)"],
+);
+
+const SHADOWED_ALIAS_SOURCE = buildProgram(
+	[CLOCK_ALIAS_IMPORT],
+	["    const clock: i16 = 3", "    clock(1)"],
+);
+
+// A function-typed parameter with the import name is still callable: only the
+// value shadows the import, and its own `(value: i16) => void` signature wins.
+const SHADOWED_CALLBACK_PARAMETER_SOURCE = buildProgram(
+	[
+		CLOCK_IMPORT,
+		"const runWithCallback = (millis: (value: i16) => void) => { millis(1) }",
+		"const handler = (value: i16) => {}",
+	],
+	["    runWithCallback(handler)"],
+);
 
 const METHOD_SOURCE = buildProgram(
 	[DEVICE_IMPORT],
@@ -376,6 +427,33 @@ const checkLibraryFunctionReferenceCallee = () => {
 	return results;
 };
 
+const checkShadowedParameterCallee = () => {
+	return checkCallTargetCase(
+		"a shadowing i16 parameter",
+		SHADOWED_PARAMETER_SOURCE,
+		ERROR_CODE.callTargetNotCallable,
+		"shadowedParameter",
+	);
+};
+
+const checkShadowedLocalCallee = () => {
+	return checkCallTargetCase(
+		"a shadowing i16 local",
+		SHADOWED_LOCAL_SOURCE,
+		ERROR_CODE.callTargetNotCallable,
+		"shadowedLocal",
+	);
+};
+
+const checkShadowedAliasCallee = () => {
+	return checkCallTargetCase(
+		"a shadowing i16 local of an import alias",
+		SHADOWED_ALIAS_SOURCE,
+		ERROR_CODE.callTargetNotCallable,
+		"shadowedAlias",
+	);
+};
+
 const checkNoErrorCase = (label, source) => {
 	const errors = collectErrors(source);
 	const diagnostic = findError(errors);
@@ -392,6 +470,13 @@ const checkCallbackParameterCallable = () => {
 	return checkNoErrorCase(
 		"calling a function-typed parameter",
 		CALLBACK_PARAMETER_SOURCE,
+	);
+};
+
+const checkShadowedCallbackParameterCallable = () => {
+	return checkNoErrorCase(
+		"calling a function-typed parameter that shadows an import",
+		SHADOWED_CALLBACK_PARAMETER_SOURCE,
 	);
 };
 
@@ -436,6 +521,33 @@ const BUILD_SOURCE = [
 	"main()",
 ].join("\n");
 
+// The module function and the shadowing parameter share the name, so the call
+// must resolve to the local `i16` and fail before codegen instead of emitting
+// `millis(1)` in C++.
+const SHADOWED_BUILD_SOURCE = [
+	"const millis = (): i16 => { return 1 }",
+	"const shadowWithParameter = (millis: i16) => { millis(1) }",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    shadowWithParameter(1)",
+	"}",
+	"main()",
+].join("\n");
+
+// A parameter that shadows a real imported library function: the build must
+// fail before codegen instead of emitting `getMillis(1)`.
+const SHADOWED_IMPORT_SOURCE = [
+	`import { getMillis } from '${TIME_LIBRARY_NAME}'`,
+	"const shadowWithParameter = (getMillis: i16) => { getMillis(1) }",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    shadowWithParameter(1)",
+	"}",
+	"main()",
+].join("\n");
+
 const runBuild = async (projectDirectory) => {
 	try {
 		await runProcess(
@@ -453,29 +565,92 @@ const runBuild = async (projectDirectory) => {
 	}
 };
 
-const checkBuildFailsBeforeCodegen = async () => {
+const checkBuildFailsWithSource = async ({
+	label,
+	source,
+	diagnosticFragment,
+}) => {
 	const temporaryDirectory = mkdtempSync(
 		join(tmpdir(), CALL_TARGET_TEMP_DIRECTORY_PREFIX),
 	);
 	const projectDirectory = join(temporaryDirectory, "arduino-nano");
 	try {
 		writeProjectConfiguration(projectDirectory);
-		writeFileSync(join(projectDirectory, "main.e95"), BUILD_SOURCE, UTF8);
+		writeFileSync(join(projectDirectory, "main.e95"), source, UTF8);
 		const buildError = await runBuild(projectDirectory);
 		const stderr = buildError?.stderr ?? "";
 		return [
+			expectEqual(`${label} fails the build`, buildError !== null, true),
 			expectEqual(
-				"calling a non-callable variable fails the build",
+				`${label} reports the checker diagnostic instead of emitting C++`,
+				stderr.includes(diagnosticFragment),
+				true,
+			),
+			expectEqual(
+				`${label} writes no artifact`,
+				existsSync(join(projectDirectory, BUILD_DIRECTORY_NAME)),
+				false,
+			),
+		];
+	} finally {
+		rmSync(temporaryDirectory, { recursive: true, force: true });
+	}
+};
+
+const checkBuildFailsBeforeCodegen = async () => {
+	return checkBuildFailsWithSource({
+		label: "calling a non-callable variable",
+		source: BUILD_SOURCE,
+		diagnosticFragment: "Cannot call 'n'",
+	});
+};
+
+const checkShadowedBuildFailsBeforeCodegen = async () => {
+	return checkBuildFailsWithSource({
+		label: "calling a shadowing parameter",
+		source: SHADOWED_BUILD_SOURCE,
+		diagnosticFragment: "Cannot call 'millis'",
+	});
+};
+
+const checkShadowedImportBuildFailsBeforeCodegen = async () => {
+	const temporaryDirectory = mkdtempSync(
+		join(tmpdir(), CALL_TARGET_TEMP_DIRECTORY_PREFIX),
+	);
+	try {
+		const projectDirectory = await createProject(
+			temporaryDirectory,
+			BUILD_PLATFORM_NAME,
+		);
+		writeFileSync(
+			join(projectDirectory, "main.e95"),
+			SHADOWED_IMPORT_SOURCE,
+			UTF8,
+		);
+		const buildError = await runBuild(projectDirectory);
+		const stderr = buildError?.stderr ?? "";
+		const diagnostics = errorsWithCode(
+			collectErrors(SHADOWED_IMPORT_SOURCE),
+			ERROR_CODE.callTargetNotCallable,
+		);
+		return [
+			expectEqual(
+				"calling an i16 that shadows an imported function fails the build",
 				buildError !== null,
 				true,
 			),
 			expectEqual(
-				"the build reports the checker diagnostic instead of emitting C++",
-				stderr.includes("Cannot call 'n'"),
+				"the shadowed import reports the checker diagnostic instead of emitting C++",
+				stderr.includes("Cannot call 'getMillis'"),
 				true,
 			),
 			expectEqual(
-				"the failed build writes no artifact",
+				"the checker reports callTargetNotCallable for the shadowed import",
+				diagnostics.length,
+				1,
+			),
+			expectEqual(
+				"the shadowed import build writes no artifact",
 				existsSync(join(projectDirectory, BUILD_DIRECTORY_NAME)),
 				false,
 			),
@@ -496,10 +671,16 @@ export const runCallTargetChecks = async () => {
 		...checkAsyncTaskCallee(),
 		...checkLocalFunctionReferenceCallee(),
 		...checkLibraryFunctionReferenceCallee(),
+		...checkShadowedParameterCallee(),
+		...checkShadowedLocalCallee(),
+		...checkShadowedAliasCallee(),
 		...checkCallbackParameterCallable(),
+		...checkShadowedCallbackParameterCallable(),
 		...checkLocalFunctionCall(),
 		...checkLibraryFunctionCall(),
 		...checkMethodCall(),
 		...(await checkBuildFailsBeforeCodegen()),
+		...(await checkShadowedBuildFailsBeforeCodegen()),
+		...(await checkShadowedImportBuildFailsBeforeCodegen()),
 	];
 };

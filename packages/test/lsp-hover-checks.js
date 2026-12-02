@@ -1784,6 +1784,24 @@ const checkLibraryFunctionValueHover = async () => {
 	];
 };
 
+const MATH_FIELD_FUNCTION_SOURCE = [
+	"import { bitMask } from '@embedito95/math'",
+	"const holder = { run: bitMask }",
+].join("\n");
+
+const checkLibraryFunctionFieldHover = async () => {
+	const hover = await hoverInDocument(
+		MATH_DOCUMENT_URI,
+		MATH_FIELD_FUNCTION_SOURCE,
+		findPosition(MATH_FIELD_FUNCTION_SOURCE, "run:", 0),
+	);
+	return expectEqual(
+		"LSP hover of an object field bound to an imported function shows its real signature",
+		hover?.includes("run: (bitIndex: u8) => u32"),
+		true,
+	);
+};
+
 const checkFunctionCallValueHover = async () => {
 	const hover = await hoverInDocument(
 		DOCUMENT_URI,
@@ -2187,6 +2205,7 @@ export const runLspHoverChecks = async () => {
 		await checkLocalClosureHover(),
 		...(await checkLocalFunctionValueHover()),
 		...(await checkLibraryFunctionValueHover()),
+		await checkLibraryFunctionFieldHover(),
 		await checkFunctionCallValueHover(),
 		...(await checkNonCallableCallHover()),
 		await checkLocalVariableHover(),

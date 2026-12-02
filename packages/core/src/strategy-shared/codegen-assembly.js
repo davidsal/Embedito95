@@ -2,6 +2,7 @@ import {
 	decodeObjectShape,
 	isObjectShapeType,
 	parseArrayType,
+	walk,
 } from "../checker/index.js";
 import {
 	AST_NODE,
@@ -220,6 +221,51 @@ export const buildIncludeSections = (
 	return { includeSections, engineIncludes };
 };
 
+const functionNameFromDefinition = (definition) => {
+	const parenthesisIndex = definition.indexOf("(");
+	if (parenthesisIndex === -1) {
+		return null;
+	}
+	const head = definition.slice(0, parenthesisIndex).trim();
+	const spaceIndex = head.lastIndexOf(" ");
+	return spaceIndex === -1 ? head : head.slice(spaceIndex + 1);
+};
+
+const collectModuleConstantReferencedNames = (ast) => {
+	const names = new Set();
+	for (const statement of ast.body) {
+		if (statement.type !== AST_NODE.variableDeclaration) {
+			continue;
+		}
+		const initializer = statement.declarations?.[0]?.init;
+		if (!initializer || initializer.type === AST_NODE.functionExpression) {
+			continue;
+		}
+		walk(initializer, {
+			enter: (node) => {
+				if (node.type === AST_NODE.identifier) {
+					names.add(node.name);
+				}
+			},
+		});
+	}
+	return names;
+};
+
+// A module-level constant may reference a user function (`{ apply: addOne }`).
+// Constants are emitted before the function definitions, so those functions need
+// a prototype first or the C++ initializer would reference an undeclared name.
+const renderModuleConstantPrototypes = (ast, userFunctions) => {
+	const referencedNames = collectModuleConstantReferencedNames(ast);
+	const neededFunctions = userFunctions.filter((definition) => {
+		const name = functionNameFromDefinition(definition);
+		return Boolean(name && referencedNames.has(name));
+	});
+	return neededFunctions.length > 0
+		? renderFunctionPrototypes(neededFunctions)
+		: "";
+};
+
 export const assembleMainParts = (
 	includeSections,
 	typeDeclarations,
@@ -245,6 +291,7 @@ export const assembleMainParts = (
 			namespaceName,
 			cycles,
 		),
+		renderModuleConstantPrototypes(ast, userFunctions),
 		constantDeclarations,
 		sharedFunctionPrototypes,
 		generateUserFunctions(userFunctions),
@@ -288,8 +335,11 @@ export const buildSplitLibraryArtifacts = (
 	generated.libraryHeaderNamespace = [
 		renderProjectLibraryEnumTypedefs(ast, libraryEnumInfo),
 		...typeDeclarations,
-		...(libraryGlobalsInSource ? [] : [constantDeclarations]),
+		// The module constants may reference user functions (`{ run: localFunction }`),
+		// so their prototypes must come first in the header or the initializer names
+		// an undeclared function.
 		prototypes,
+		...(libraryGlobalsInSource ? [] : [constantDeclarations]),
 	]
 		.filter(Boolean)
 		.join("\n\n");

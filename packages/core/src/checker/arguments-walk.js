@@ -2,6 +2,7 @@ import { AST_NODE, ERROR_CODE } from "../constants.js";
 import { makeDiagnostic } from "../errors.js";
 import { checkArgumentAgainstParam } from "./argument-checks.js";
 import { checkCallbackSignatureArgument } from "./callback-argument-checks.js";
+import { resolveVisibleReferenceBinding } from "./expression-objects.js";
 import {
 	getFunctionSignatures,
 	resolveOverloadSignature,
@@ -91,6 +92,17 @@ export const checkFunctionCallArguments = (state) => {
 			}
 			const name = node.callee.name;
 			const resolvedName = state.resolveImportedName(name);
+			// A value binding (parameter, alias or local variable) that shadows an
+			// import is not the library function, so its arity/argument checks do not
+			// apply. A local function declaration keeps its own checks.
+			const localBinding = resolveVisibleReferenceBinding(
+				state.ast,
+				name,
+				node.callee.loc,
+			);
+			if (localBinding && !localBinding.functionExpression) {
+				return;
+			}
 			if (state.functionParameterCount[resolvedName] === undefined) {
 				return;
 			}

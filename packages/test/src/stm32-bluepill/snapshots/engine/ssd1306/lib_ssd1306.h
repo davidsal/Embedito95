@@ -27,6 +27,24 @@ struct Ssd1306Display {
 	u8 textScale;
 };
 
+void initialize(core_object::Object<Ssd1306Display> &self);
+void clearDisplay(core_object::Object<Ssd1306Display> &self);
+void setCursor(core_object::Object<Ssd1306Display> &self, u16 x, u16 y);
+void setTextScale(core_object::Object<Ssd1306Display> &self, u8 scale);
+void write(core_object::Object<Ssd1306Display> &self, core_string::String text);
+void sendCommand(core_object::Object<Ssd1306Display> &self, u8 command);
+void positionCursor(core_object::Object<Ssd1306Display> &self);
+u16 pow2(core_object::Object<Ssd1306Display> &self, u8 exponent);
+u8 getScaledColumnByte(core_object::Object<Ssd1306Display> &self, u8 source, u8 page, u8 scale);
+core_object::Object<Ssd1306Display> createDisplay(core_object::Object<DisplayTransport> transport);
+core_object::Object<DisplayTransport> createDisplayTransport(u8 i2cChannel, u8 spiChannel, u8 chipSelectChannel, u8 dataCommandChannel, boolean usesSpi);
+void initializeDisplayTransport(core_object::Object<DisplayTransport> transport);
+void writeI2cDisplayBlock(core_object::Object<DisplayTransport> transport, u8 controlByte, core_array::Array<u8> bytes);
+void writeSpiDisplayBlock(core_object::Object<DisplayTransport> transport, boolean isData, core_array::Array<u8> bytes);
+void writeDisplayTransportBlock(core_object::Object<DisplayTransport> transport, u8 controlByte, boolean isData, core_array::Array<u8> bytes);
+core_object::Object<Ssd1306Display> getDisplayI2C(core_i2c::I2C i2c);
+core_object::Object<Ssd1306Display> getDisplaySPI(core_spi::SPI spi, core_gpio::Pin cs, core_gpio::Pin dc);
+
 const u8 DISPLAY_I2C_ADDRESS = 60;
 const u8 CONTROL_COMMAND = 0;
 const u8 CONTROL_DATA = 64;
@@ -71,24 +89,6 @@ const u8 VCOM_DETECT_VALUE = 64;
 const u8 RESUME_TO_RAM = 164;
 const u8 NORMAL_DISPLAY = 166;
 const u8 DISPLAY_ON = 175;
-
-void initialize(core_object::Object<Ssd1306Display> &self);
-void clearDisplay(core_object::Object<Ssd1306Display> &self);
-void setCursor(core_object::Object<Ssd1306Display> &self, u16 x, u16 y);
-void setTextScale(core_object::Object<Ssd1306Display> &self, u8 scale);
-void write(core_object::Object<Ssd1306Display> &self, core_string::String text);
-void sendCommand(core_object::Object<Ssd1306Display> &self, u8 command);
-void positionCursor(core_object::Object<Ssd1306Display> &self);
-u16 pow2(core_object::Object<Ssd1306Display> &self, u8 exponent);
-u8 getScaledColumnByte(core_object::Object<Ssd1306Display> &self, u8 source, u8 page, u8 scale);
-core_object::Object<Ssd1306Display> createDisplay(core_object::Object<DisplayTransport> transport);
-core_object::Object<DisplayTransport> createDisplayTransport(u8 i2cChannel, u8 spiChannel, u8 chipSelectChannel, u8 dataCommandChannel, boolean usesSpi);
-void initializeDisplayTransport(core_object::Object<DisplayTransport> transport);
-void writeI2cDisplayBlock(core_object::Object<DisplayTransport> transport, u8 controlByte, core_array::Array<u8> bytes);
-void writeSpiDisplayBlock(core_object::Object<DisplayTransport> transport, boolean isData, core_array::Array<u8> bytes);
-void writeDisplayTransportBlock(core_object::Object<DisplayTransport> transport, u8 controlByte, boolean isData, core_array::Array<u8> bytes);
-core_object::Object<Ssd1306Display> getDisplayI2C(core_i2c::I2C i2c);
-core_object::Object<Ssd1306Display> getDisplaySPI(core_spi::SPI spi, core_gpio::Pin cs, core_gpio::Pin dc);
 
 }
 

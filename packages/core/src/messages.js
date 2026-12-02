@@ -160,6 +160,12 @@ const DIAG_MESSAGES = {
 		"Switch on enum '{type}' is not exhaustive: missing {members}. Cover all cases or add a 'default'.",
 	[ERROR_CODE.unsupportedLocalClosure]:
 		"Local closure '{name}' is not supported here. Declare it at module level or return it directly as a property of a closure factory.",
+	[ERROR_CODE.anonymousObjectFunctionCapture]:
+		"Function '{property}' in an anonymous object cannot capture local state. Pass the value as a parameter, or use a closure factory with a declared type.",
+	[ERROR_CODE.anonymousObjectFunctionSelfReference]:
+		"Function '{property}' in an anonymous object cannot reference '{name}': an anonymous object has no self-state. Pass the value as a parameter.",
+	[ERROR_CODE.anonymousObjectFunctionReturnTypeRequired]:
+		"Cannot infer the return type of function '{property}' in an anonymous object. Annotate its return type.",
 	[ERROR_CODE.unsupportedNestedClosureProperty]:
 		"Closure '{name}' is nested inside property '{property}'; a closure returned by a factory must be a direct property of the returned object.",
 	[ERROR_CODE.unsupportedClosureFactoryStatement]:

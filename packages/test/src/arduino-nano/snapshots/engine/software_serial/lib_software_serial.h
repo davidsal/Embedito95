@@ -15,9 +15,6 @@ struct SoftwareSerialPort {
 	core_gpio::Pin receivePin;
 };
 
-const u8 CARRIAGE_RETURN_BYTE = 13;
-const u8 LINE_FEED_BYTE = 10;
-
 void initialize(core_object::Object<SoftwareSerialPort> &self, u32 baudRate);
 void close(core_object::Object<SoftwareSerialPort> &self);
 void flushOutput(core_object::Object<SoftwareSerialPort> &self);
@@ -34,6 +31,9 @@ boolean hasOverflowed(core_object::Object<SoftwareSerialPort> &self);
 nullable<u8> getNextByte(core_object::Object<SoftwareSerialPort> &self);
 core_object::Object<SoftwareSerialPort> getSoftwareSerial(core_gpio::Pin transmitPin, core_gpio::Pin receivePin);
 u8 getSoftwareSerialReceiveCapacity();
+
+const u8 CARRIAGE_RETURN_BYTE = 13;
+const u8 LINE_FEED_BYTE = 10;
 
 }
 

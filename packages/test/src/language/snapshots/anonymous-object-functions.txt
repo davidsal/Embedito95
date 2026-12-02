@@ -1,0 +1,56 @@
+// Anonymous object literals may hold functions: an inline body or a
+// reference to a named function. The checker accepts both and infers the
+// referenced function's signature, so the codegen can emit a real function
+// pointer. An unresolved reference keeps reporting undefinedReference
+// instead of reaching the codegen.
+// inline function in an anonymous literal is accepted and callable
+diagnostics:
+- none
+
+// function reference in an anonymous literal is accepted and infers its signature
+diagnostics:
+- none
+
+// inline and referenced functions keep their mixed signatures
+diagnostics:
+- none
+
+// an inline function without a return annotation infers its return type
+diagnostics:
+- none
+
+// a function reference without a return annotation infers its return type
+diagnostics:
+- none
+
+// an imported function reference keeps the library signature
+diagnostics:
+- none
+
+// an import alias used as a function reference keeps the library signature
+diagnostics:
+- none
+
+// a chain of const aliases resolves to the imported function
+diagnostics:
+- none
+
+// an inline function with no valued return is void, not uninferable
+diagnostics:
+- none
+
+// an uninferable inline return type reports anonymousObjectFunctionReturnTypeRequired
+diagnostics:
+- error error.anonymousObjectFunctionReturnTypeRequired @ 5:9: Cannot infer the return type of function 'apply' in an anonymous object. Annotate its return type.
+
+// an unresolved function reference still reports an error instead of emitting C++
+diagnostics:
+- error error.undefinedReference @ 4:28: 'missingFunction' is not defined
+
+// an inline function that captures a local reports anonymousObjectFunctionCapture
+diagnostics:
+- error error.anonymousObjectFunctionCapture @ 6:9: Function 'apply' in an anonymous object cannot capture local state. Pass the value as a parameter, or use a closure factory with a declared type.
+
+// an inline function that references its own object reports anonymousObjectFunctionSelfReference
+diagnostics:
+- error error.anonymousObjectFunctionSelfReference @ 6:9: Function 'read' in an anonymous object cannot reference 'holder': an anonymous object has no self-state. Pass the value as a parameter.

@@ -122,6 +122,7 @@ export const generateCode = ({
 			resolveLibraryCallType,
 			wordSize,
 			objectTypes,
+			(name) => libFunctionDefinitions[resolveImportedName(name)],
 		);
 
 	const { anonymousObjectTypes, userObjectMethods, closureFactoryTypes } =

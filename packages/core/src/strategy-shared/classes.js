@@ -1,4 +1,4 @@
-import { decodeObjectShape } from "../checker/index.js";
+import { decodeFunctionType, decodeObjectShape } from "../checker/index.js";
 import { isFloatType, optionalName } from "./c-types.js";
 import { renderExpression } from "./expression.js";
 import { renderFunctionPointer } from "./function-pointer.js";
@@ -187,6 +187,22 @@ export const renderAnonymousObjectType = (
 	const name = anonymousObjectTypes[shapeType]?.name ?? "_e95_Object";
 	const lines = [`struct ${name} {`];
 	for (const [fieldName, definition] of Object.entries(fields)) {
+		const functionType = decodeFunctionType(definition?.type);
+		if (functionType) {
+			lines.push(
+				renderFunctionPointerField(
+					{
+						name: fieldName,
+						params: functionType.parameterTypes.map((type) => {
+							return { type };
+						}),
+						returnType: functionType.returnType,
+					},
+					context,
+				),
+			);
+			continue;
+		}
 		const cType = context.toCType(definition?.type);
 		if (definition?.optional) {
 			lines.push(`\t${optionalName(cType)} ${fieldName};`);

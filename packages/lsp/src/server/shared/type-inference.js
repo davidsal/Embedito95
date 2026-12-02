@@ -142,6 +142,29 @@ export const resolveLibraryConstantType = (name, allExports, importAliases) => {
 	return libraryConstant?.type ?? null;
 };
 
+// Resolves the callable signature of an imported library function used as a
+// value (e.g. stored in an object field). It lets hover answer for names like
+// `bitMask` that live in the library surface but are not constants.
+export const resolveLibraryFunctionType = (name, allExports, importAliases) => {
+	const libraryFunction = findLibraryFunctionExport(
+		name,
+		allExports,
+		importAliases,
+	);
+
+	if (!libraryFunction) {
+		return null;
+	}
+
+	const parameters = (libraryFunction.params ?? [])
+		.map((parameter) => {
+			return `${parameter.name}: ${parameter.type}`;
+		})
+		.join(", ");
+
+	return `(${parameters}) => ${libraryFunction.returnType}`;
+};
+
 export const createVariableTypeResolver = (
 	variableTypes,
 	allExports,
@@ -160,7 +183,8 @@ export const createVariableTypeResolver = (
 
 		return (
 			variableType ??
-			resolveLibraryConstantType(resolvedName, allExports, importAliases)
+			resolveLibraryConstantType(resolvedName, allExports, importAliases) ??
+			resolveLibraryFunctionType(resolvedName, allExports, importAliases)
 		);
 	};
 };

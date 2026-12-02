@@ -1,9 +1,11 @@
 import {
 	getNonNullableType,
+	hasVisibleLocalBinding,
 	isNullableType,
 	isObjectShapeType,
 	NULL_TYPE,
 	parseArrayType,
+	resolveVisibleReferenceBinding,
 } from "../checker/index.js";
 import { ENUM_C_TYPE_PREFIX, OBJECT_TYPE } from "../constants.js";
 import { resolveAnonymousObjectTypeName } from "./anonymous-type-names.js";
@@ -195,6 +197,12 @@ export const makeRenderContext = ({
 		},
 		resolveNameType: (name, loc) => {
 			return types.resolve(name, loc);
+		},
+		hasVisibleLocalBinding: (name, loc) => {
+			return hasVisibleLocalBinding(ast, name, loc);
+		},
+		resolveVisibleReferenceBinding: (name, loc) => {
+			return resolveVisibleReferenceBinding(ast, name, loc);
 		},
 		toCType: resolveCType,
 		isObjectHandle: (key) => {
