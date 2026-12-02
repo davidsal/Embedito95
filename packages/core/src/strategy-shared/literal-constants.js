@@ -225,10 +225,12 @@ export const renderLiteralConstant = (
 	if (isObjectShapeType(constant.type)) {
 		// A non-handle anonymous shape (e.g. it only holds function pointers) is
 		// a plain value struct, so it keeps its synthesized struct name instead of
-		// falling back to the word type.
+		// falling back to the word type. Its function-pointer members are
+		// reassignable, so the binding must NOT be `const` or a later
+		// `record.callback = other` would be invalid C++.
 		const structName = renderContext?.toCType(constant.type);
 		if (structName) {
-			return `const ${structName} ${constant.name} = ${constant.raw};`;
+			return `${structName} ${constant.name} = ${constant.raw};`;
 		}
 	}
 

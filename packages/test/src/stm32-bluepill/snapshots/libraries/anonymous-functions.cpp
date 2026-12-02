@@ -37,26 +37,26 @@ i16 addOneInferred(i16 value);
 void notify(i16 value);
 
 core_object::Object<_AnonymousObject> origin = core_object::Object<_AnonymousObject>(_AnonymousObject{ 0, 0 });
-const _buildReferenceReturn moduleReference = { addOne };
-const _buildReferenceReturn moduleInline = { [](i16 value) -> i16 {
+_buildReferenceReturn moduleReference = { addOne };
+_buildReferenceReturn moduleInline = { [](i16 value) -> i16 {
 	return (i32)(value) + (i32)(2);
 } };
-const _buildReferenceReturn inferredReference = { addOneInferred };
-const _buildReferenceReturn inferredInline = { [](i16 value) -> i16 {
+_buildReferenceReturn inferredReference = { addOneInferred };
+_buildReferenceReturn inferredInline = { [](i16 value) -> i16 {
 	return (i32)(value) * (i32)(3);
 } };
 u32 (*alias)() = core_time::getMillis;
-const _mainReturn1 importedReader = { core_time::getMillis };
-const _mainReturn1 aliasReader = { alias };
+_mainReturn1 importedReader = { core_time::getMillis };
+_mainReturn1 aliasReader = { alias };
 i16 (*localFunctionAlias)(i16) = addOne;
-const _buildReferenceReturn localAliasHolder = { localFunctionAlias };
-const _AnonymousObject1 voidReference = { notify };
-const _AnonymousObject1 voidInline = { [](i16 value) -> void {
+_buildReferenceReturn localAliasHolder = { localFunctionAlias };
+_AnonymousObject1 voidReference = { notify };
+_AnonymousObject1 voidInline = { [](i16 value) -> void {
 	if (value > (i16)(0)) {
 	addOne(value);
 }
 } };
-const _mainReturn1 shadowReader = { core_time::getMillis };
+_mainReturn1 shadowReader = { core_time::getMillis };
 
 i16 addOne(i16 value) {
 	return (i32)(value) + (i32)(1);
@@ -90,14 +90,14 @@ void notify(i16 value) {
 }
 
 i16 shadowed(i16 (*millis)(i16)) {
-	const _shadowedReturn shadowInner = { millis };
+	_shadowedReturn shadowInner = { millis };
 	return shadowInner.read(millis(1));
 }
 
 void blockShadow() {
 	if ((i64)(core_time::getMillis()) > (i64)(0)) {
 		i16 (*getMillis)(i16) = addOne;
-		const _buildReferenceReturn blockReader = { getMillis };
+		_buildReferenceReturn blockReader = { getMillis };
 		blockReader.apply(1);
 	}
 	core_time::getMillis();
@@ -113,19 +113,19 @@ int main() {
 	initializeSystemClock();
 
 	// MAIN
-	const _buildReferenceReturn inlineAdder = { [](i16 value) -> i16 {
+	_buildReferenceReturn inlineAdder = { [](i16 value) -> i16 {
 		return (i32)(value) * (i32)(2);
 	} };
-	const _buildReferenceReturn referenceAdder = { addOne };
+	_buildReferenceReturn referenceAdder = { addOne };
 	inlineAdder.apply(3);
 	referenceAdder.apply(4);
-	const _mainReturn inlineDescriber = { [](core_string::String name, boolean active) -> core_string::String {
+	_mainReturn inlineDescriber = { [](core_string::String name, boolean active) -> core_string::String {
 		if (active) {
 			return name;
 		}
 		return name;
 	} };
-	const _mainReturn referenceDescriber = { describe };
+	_mainReturn referenceDescriber = { describe };
 	inlineDescriber.describe("inline", true);
 	referenceDescriber.describe("reference", false);
 
@@ -140,12 +140,12 @@ int main() {
 	importedReader.read();
 	aliasReader.read();
 	localAliasHolder.apply(13);
-	const _mainReturn1 localReader = { core_time::getMillis };
+	_mainReturn1 localReader = { core_time::getMillis };
 	localReader.read();
 	u32 (*localAlias)() = core_time::getMillis;
-	const _mainReturn1 localAliasReader = { localAlias };
+	_mainReturn1 localAliasReader = { localAlias };
 	localAliasReader.read();
-	const _mainReturn2 nestedReader = { { core_time::getMillis } };
+	_mainReturn2 nestedReader = { { core_time::getMillis } };
 	nestedReader.inner.read();
 	shadowReader.read();
 	blockShadow();

@@ -160,7 +160,11 @@ export const renderVariableDeclaration = (node, context, lines) => {
 		: context.toCType(variableType);
 	const isObjectType =
 		Boolean(context.objectTypes?.[variableType]) ||
-		Boolean(context.isObjectHandle?.(variableType));
+		Boolean(context.isObjectHandle?.(variableType)) ||
+		// An anonymous object shape lowers to a record whose function-pointer
+		// members are reassignable; a value record is mutable even when the
+		// binding is declared `const`, so it must not be emitted as `const`.
+		isObjectShapeType(variableType);
 	const isHandleType = isObjectType || variableType === DATA_TYPE.string;
 	const kindPrefix = node.kind === CONST_KIND && !isHandleType ? "const " : "";
 	const floatContext = isFloatType(variableType) ? variableType : null;

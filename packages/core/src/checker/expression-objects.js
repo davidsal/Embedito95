@@ -88,13 +88,13 @@ const locationContains = (outer, inner) => {
 	return !isBefore(inner.start, outer.start) && !isBefore(outer.end, inner.end);
 };
 
-const toReferenceBinding = (declaration) => {
+const toReferenceBinding = (declaration, declarationKind) => {
 	if (declaration.init?.type === AST_NODE.functionExpression) {
 		return { functionExpression: declaration.init };
 	}
 	if (
 		declaration.init?.type === AST_NODE.identifier &&
-		declaration.kind === "const"
+		declarationKind === "const"
 	) {
 		return {
 			aliasName: declaration.init.name,
@@ -162,7 +162,7 @@ const collectReferenceBindings = (ast, name, referenceLocation) => {
 				}
 				candidates.push({
 					depth: scopeStack.length,
-					binding: toReferenceBinding(declaration),
+					binding: toReferenceBinding(declaration, node.kind),
 				});
 			}
 		},
@@ -248,7 +248,7 @@ const signatureFromLibraryDefinition = (definition) => {
 // its declaration (a `const` arrow, a function-typed parameter, an alias, or an
 // imported library function), so the shape can still carry a real
 // function-pointer type.
-const findFunctionReferenceSignature = (
+export const findFunctionReferenceSignature = (
 	ast,
 	name,
 	resolveNameType,

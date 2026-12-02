@@ -54,3 +54,15 @@ diagnostics:
 // an inline function that references its own object reports anonymousObjectFunctionSelfReference
 diagnostics:
 - error error.anonymousObjectFunctionSelfReference @ 6:9: Function 'read' in an anonymous object cannot reference 'holder': an anonymous object has no self-state. Pass the value as a parameter.
+
+// a shorthand property in a typed closure factory reports one actionable diagnostic
+diagnostics:
+- error error.shorthandPropertyNotSupported @ 4:14: Object property shorthand 'paint' is not supported; write 'paint: paint' instead.
+
+// a shorthand property in a function argument reports one actionable diagnostic
+diagnostics:
+- error error.shorthandPropertyNotSupported @ 7:14: Object property shorthand 'paint' is not supported; write 'paint: paint' instead.
+
+// a shorthand property in a nested object reports one actionable diagnostic
+diagnostics:
+- error error.shorthandPropertyNotSupported @ 5:30: Object property shorthand 'paint' is not supported; write 'paint: paint' instead.

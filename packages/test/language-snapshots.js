@@ -4,6 +4,7 @@ import { listAsyncUsageSnapshots } from "./src/language/generate-async-usage.mjs
 import { listCapturedFieldAccessSnapshots } from "./src/language/generate-captured-field-access.mjs";
 import { listConsoleLibrarySnapshots } from "./src/language/generate-console-library.mjs";
 import { listEepromLibrarySnapshots } from "./src/language/generate-eeprom-library.mjs";
+import { listFunctionFieldAssignmentSnapshots } from "./src/language/generate-function-field-assignment.mjs";
 import { listFunctionReturnTypeSnapshots } from "./src/language/generate-function-return-types.mjs";
 import { listGpioLibrarySnapshots } from "./src/language/generate-gpio-library.mjs";
 import { listI2CLibrarySnapshots } from "./src/language/generate-i2c-library.mjs";
@@ -39,6 +40,7 @@ export const listLanguageSnapshots = () => {
 		...listAnonymousObjectFunctionSnapshots(),
 		...listArbitraryUnionSnapshots(),
 		...listFunctionReturnTypeSnapshots(),
+		...listFunctionFieldAssignmentSnapshots(),
 		...listGpioLibrarySnapshots(),
 		...listI2CLibrarySnapshots(),
 		...listInterruptLibrarySnapshots(),

@@ -2,15 +2,25 @@ import { evaluateConstant } from "../const-eval.js";
 import { AST_NODE, DATA_TYPE, ERROR_CODE, FLOAT_TYPES } from "../constants.js";
 import { makeDiagnostic } from "../errors.js";
 import { getDeclaration } from "./declaration-accessors.js";
-import { selfContextStack } from "./expression-objects.js";
+import {
+	findFunctionReferenceSignature,
+	resolveAnonymousFunctionReturnType,
+	selfContextStack,
+} from "./expression-objects.js";
+import {
+	compareSignatures,
+	describeSignature,
+	NOT_A_FUNCTION_DETAIL,
+} from "./function-signature.js";
 import { isMethodOnlyType } from "./object-method-validation.js";
+import { decodeFunctionType, resolveObjectFieldType } from "./object-shapes.js";
 import {
 	checkCastTargetType,
 	handleBinaryExpression,
 	handleConditionalExpression,
 	handleUnaryExpression,
 } from "./range-expressions.js";
-import { getRootName, TYPE_RANGES } from "./types.js";
+import { getRootName, TYPE_RANGES, unwrapParentheses } from "./types.js";
 import { resolveVariableType } from "./variables.js";
 import { walk } from "./walk.js";
 
@@ -154,6 +164,234 @@ const checkMethodAssignment = (state, node) => {
 	);
 };
 
+// Resolves the type of an assignment receiver. A bare identifier keeps using
+// the registered variable types (import aliases included); a nested member
+// chain is resolved through the shared expression-type resolver, which walks
+// `object` recursively and already understands parentheses and calls.
+const resolveReceiverExpressionType = (state, object) => {
+	if (!object) {
+		return null;
+	}
+	if (object.type === AST_NODE.identifier) {
+		const variableType = state.variableTypes.resolve(object.name, object.loc);
+		if (variableType) {
+			return variableType;
+		}
+	}
+	return state.context.resolveCheckExpressionType(object) ?? null;
+};
+
+// Human-readable dotted path for diagnostics (`nested.inner.fun`). A nested
+// receiver has no `name`, so the message must describe the whole chain.
+const describeMemberPath = (node) => {
+	if (!node) {
+		return "";
+	}
+	if (node.type === AST_NODE.identifier) {
+		return node.name;
+	}
+	if (node.type === AST_NODE.thisExpression) {
+		return "this";
+	}
+	if (node.type === AST_NODE.memberExpression) {
+		const objectPath = describeMemberPath(node.object);
+		const propertyName = node.property?.name ?? "";
+		return objectPath ? `${objectPath}.${propertyName}` : propertyName;
+	}
+	return "";
+};
+
+const resolveExpectedFunctionFieldSignature = (
+	state,
+	receiverType,
+	methodName,
+) => {
+	const fieldType = resolveObjectFieldType(
+		receiverType,
+		methodName,
+		state.objectTypes,
+	);
+	const decoded = decodeFunctionType(fieldType);
+	if (decoded) {
+		return {
+			params: decoded.parameterTypes.map((type) => {
+				return { type };
+			}),
+			returnType: decoded.returnType ?? DATA_TYPE.void,
+		};
+	}
+	const typeInfo = state.objectTypes?.[receiverType];
+	const isLocalCallbackRecord =
+		state.localObjectTypeNames?.has(receiverType) && isMethodOnlyType(typeInfo);
+	if (!isLocalCallbackRecord) {
+		return null;
+	}
+	const method = typeInfo?.methods?.[methodName];
+	if (!method) {
+		return null;
+	}
+	return {
+		params: (method.params ?? []).map((param) => {
+			return { name: param.name, type: param.type ?? null };
+		}),
+		returnType: method.returnType ?? DATA_TYPE.void,
+	};
+};
+
+const resolveActualFunctionFieldSignature = (state, right) => {
+	// A parenthesized value (`(second.callback)`) is the same expression as its
+	// inner form; resolve through any nesting so parenthesized copies infer the
+	// real function signature instead of falling back to "not a function".
+	const value = unwrapParentheses(right);
+	if (value?.type === AST_NODE.identifier) {
+		const referenceSignature = findFunctionReferenceSignature(
+			state.ast,
+			value.name,
+			(name, location) => {
+				return state.variableTypes.resolve(name, location);
+			},
+			state.resolveCallType,
+			state.wordSize,
+			state.objectTypes,
+			(name) => {
+				return state.functionDefinitions?.[state.resolveImportedName(name)];
+			},
+			value.loc,
+		);
+		if (referenceSignature) {
+			return referenceSignature;
+		}
+		// The reference resolver only follows function declarations and aliases.
+		// A variable that holds a function pointer (e.g. an alias introduced by a
+		// `const`) still exposes its encoded `fn(ret)(params)` type, so decode it
+		// instead of reporting a false "not a function" mismatch.
+		const variableType = state.variableTypes.resolve(value.name, value.loc);
+		const decoded = decodeFunctionType(variableType);
+		if (!decoded) {
+			return null;
+		}
+		return {
+			params: decoded.parameterTypes.map((type) => {
+				return { type };
+			}),
+			returnType: decoded.returnType ?? DATA_TYPE.void,
+		};
+	}
+	// A function field read from another object (`second.callback`) is a real
+	// function pointer too: resolve its receiver type and decode the target
+	// field's signature, so copying a compatible field is allowed and a
+	// mismatching one reports the signature error instead of "not a function".
+	if (value?.type === AST_NODE.memberExpression) {
+		const methodName = value.property?.name;
+		if (!methodName) {
+			return null;
+		}
+		const receiverType = resolveReceiverExpressionType(state, value.object);
+		if (!receiverType) {
+			return null;
+		}
+		return resolveExpectedFunctionFieldSignature(
+			state,
+			receiverType,
+			methodName,
+		);
+	}
+	if (value?.type === AST_NODE.functionExpression) {
+		return {
+			params: (value.params ?? []).map((param) => {
+				return { name: param.name, type: param.typeAnnotation?.type ?? null };
+			}),
+			returnType:
+				resolveAnonymousFunctionReturnType(
+					value,
+					(name, location) => {
+						return state.variableTypes.resolve(name, location);
+					},
+					state.resolveCallType,
+					state.wordSize,
+					state.ast,
+					state.objectTypes,
+					(name) => {
+						return state.functionDefinitions?.[state.resolveImportedName(name)];
+					},
+				) ?? DATA_TYPE.void,
+		};
+	}
+	return null;
+};
+
+// An unresolved identifier is already reported by the undefined-reference
+// check, so it must not also produce a function-field mismatch (no cascade).
+const isUnresolvedIdentifier = (state, right) => {
+	if (right?.type !== AST_NODE.identifier) {
+		return false;
+	}
+	if (state.variableTypes.has(right.name)) {
+		return false;
+	}
+	if (state.functionDefinitions?.[right.name]) {
+		return false;
+	}
+	if (state.defined?.has(right.name)) {
+		return false;
+	}
+	const resolvedName = state.resolveImportedName(right.name);
+	return !state.functionDefinitions?.[resolvedName];
+};
+
+// A function field of an anonymous shape or of a local method-only type (a
+// callback record) lowers to a C function pointer, so the assigned function
+// must match the slot exactly. The diagnostic points at the assigned value
+// (`right.loc`): that is the function whose signature is wrong, mirroring the
+// callback-argument check, which also anchors at the argument.
+const checkFunctionFieldAssignment = (state, node) => {
+	if (node.type !== AST_NODE.assignmentExpression || node.operator !== "=") {
+		return;
+	}
+	const { left, right } = node;
+	if (left?.type !== AST_NODE.memberExpression) {
+		return;
+	}
+	const methodName = left.property?.name;
+	if (!methodName) {
+		return;
+	}
+	const receiverType = resolveReceiverExpressionType(state, left.object);
+	if (!receiverType) {
+		return;
+	}
+	const expected = resolveExpectedFunctionFieldSignature(
+		state,
+		receiverType,
+		methodName,
+	);
+	if (!expected) {
+		return;
+	}
+	if (isUnresolvedIdentifier(state, unwrapParentheses(right))) {
+		return;
+	}
+	const actual = resolveActualFunctionFieldSignature(state, right);
+	const detail = actual
+		? compareSignatures(expected, actual)
+		: NOT_A_FUNCTION_DETAIL;
+	if (!detail) {
+		return;
+	}
+	state.errors.push(
+		makeDiagnostic({
+			code: ERROR_CODE.functionFieldSignatureMismatch,
+			params: {
+				name: `${describeMemberPath(left.object)}.${methodName}`,
+				expected: describeSignature(expected),
+				actual: actual ? describeSignature(actual) : NOT_A_FUNCTION_DETAIL,
+				detail,
+			},
+			location: right?.loc ?? left.loc ?? node.loc,
+		}),
+	);
+};
+
 const handleAssignmentExpression = (state, node) => {
 	if (node.type !== AST_NODE.assignmentExpression) {
 		return;
@@ -163,6 +401,7 @@ const handleAssignmentExpression = (state, node) => {
 	const isSimpleTarget = left.type === AST_NODE.identifier;
 
 	checkMethodAssignment(state, node);
+	checkFunctionFieldAssignment(state, node);
 
 	if (isSimpleTarget && state.context.resolveVariableRange(rootName)?.isConst) {
 		state.errors.push(

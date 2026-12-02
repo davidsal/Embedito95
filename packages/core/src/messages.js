@@ -32,6 +32,8 @@ const DIAG_MESSAGES = {
 		"Argument '{name}' does not accept {value}; allowed values: {allowed}.",
 	[ERROR_CODE.argumentTypeMismatch]:
 		"Argument '{name}' expects type '{expected}' but {formattedValue} is '{actual}'",
+	[ERROR_CODE.shorthandPropertyNotSupported]:
+		"Object property shorthand '{name}' is not supported; write '{name}: {name}' instead.",
 	[ERROR_CODE.undefinedReference]: "'{name}' is not defined",
 	[ERROR_CODE.unusedImport]: "Unused import '{name}'",
 	[ERROR_CODE.preferConst]:
@@ -130,6 +132,8 @@ const DIAG_MESSAGES = {
 		"Cannot reassign '{name}': it is declared with 'const'.",
 	[ERROR_CODE.methodAssignment]:
 		"Cannot assign to '{name}': it is a method, and methods are not values that can be reassigned.",
+	[ERROR_CODE.functionFieldSignatureMismatch]:
+		"Function field '{name}' does not match the expected signature '{expected}' (found '{actual}'): {detail}.",
 	[ERROR_CODE.incompatibleReturnTypes]:
 		"Function '{name}' has incompatible return types.",
 	[ERROR_CODE.returnTypeMismatch]:

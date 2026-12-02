@@ -1,5 +1,5 @@
 import {
-	checkSource,
+	checkSourceWithParserErrors,
 	createLibraries,
 	isMainModule,
 	listSnapshots,
@@ -27,7 +27,10 @@ const IMPORT_LIBRARIES = createLibraries({
 });
 
 const renderCase = ({ description, body, libraries = LIBRARIES }) => {
-	const { errors } = checkSource(`${body.join("\n")}\n`, libraries);
+	const { errors } = checkSourceWithParserErrors(
+		`${body.join("\n")}\n`,
+		libraries,
+	);
 	const diagnosticLines =
 		errors.length > 0
 			? errors.map((error) => {
@@ -244,6 +247,53 @@ const buildReport = () => {
 				"        read: (): i16 => { return holder.value }",
 				"    }",
 				"    holder.read()",
+				"}",
+				"main()",
+			],
+		},
+		{
+			description:
+				"a shorthand property in a typed closure factory reports one actionable diagnostic",
+			body: [
+				"type Screen = { paint: () => void }",
+				"const getScreen = (): Screen => {",
+				"    const paint = () => {}",
+				"    return { paint }",
+				"}",
+				"const setup = () => {}",
+				"const main = () => {",
+				"    setup()",
+				"    const screen = getScreen()",
+				"    screen.paint()",
+				"}",
+				"main()",
+			],
+		},
+		{
+			description:
+				"a shorthand property in a function argument reports one actionable diagnostic",
+			body: [
+				"type Screen = { paint: () => void }",
+				"const paint = () => {}",
+				"const render = (screen: Screen) => { screen.paint() }",
+				"const setup = () => {}",
+				"const main = () => {",
+				"    setup()",
+				"    render({ paint })",
+				"}",
+				"main()",
+			],
+		},
+		{
+			description:
+				"a shorthand property in a nested object reports one actionable diagnostic",
+			body: [
+				"const paint = () => {}",
+				"const setup = () => {}",
+				"const main = () => {",
+				"    setup()",
+				"    const outer = { inner: { paint } }",
+				"    outer.inner.paint()",
 				"}",
 				"main()",
 			],

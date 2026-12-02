@@ -326,6 +326,117 @@ const EXPECTED_EOF_MESSAGE = formatDiagnosticMessage({
 	code: ERROR_CODE.unexpectedEof,
 	params: {},
 });
+const SHORTHAND_PROPERTY_SOURCE = [
+	"type Screen = { paint: () => void }",
+	"const getScreen = (): Screen => {",
+	"    const paint = () => {}",
+	"    return { paint }",
+	"}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const screen = getScreen()",
+	"    screen.paint()",
+	"}",
+	"main()",
+].join("\n");
+const FUNCTION_FIELD_MISMATCH_SOURCE = [
+	"type Handler = { onEvent: (value: i16) => i16 }",
+	"const first = (value: i16): i16 => { return value }",
+	"const second = (value: i16) => {}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const handler: Handler = { onEvent: first }",
+	"    handler.onEvent = second",
+	"}",
+	"main()",
+].join("\n");
+const EXPECTED_SHORTHAND_PROPERTY_MESSAGE = formatDiagnosticMessage({
+	code: ERROR_CODE.shorthandPropertyNotSupported,
+	params: { name: "paint" },
+});
+const EXPECTED_FUNCTION_FIELD_MISMATCH_MESSAGE = formatDiagnosticMessage({
+	code: ERROR_CODE.functionFieldSignatureMismatch,
+	params: {
+		name: "handler.onEvent",
+		expected: "(value: i16) => i16",
+		actual: "(i16) => void",
+		detail: "return type (expected 'i16', found 'void')",
+	},
+});
+const NESTED_FUNCTION_FIELD_MISMATCH_SOURCE = [
+	"type Header = { fun: (value: i16) => i16 }",
+	"type Nested = { inner: Header }",
+	"const first = (value: i16): i16 => { return value }",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const nested: Nested = { inner: { fun: first } }",
+	"    nested.inner.fun = (): i16 => { return 0 }",
+	"}",
+	"main()",
+].join("\n");
+const FUNCTION_FIELD_RHS_MATCH_SOURCE = [
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const first = { callback: (value: i16): i16 => { return value } }",
+	"    const second = { callback: (value: i16): i16 => { return value } }",
+	"    first.callback = second.callback",
+	"}",
+	"main()",
+].join("\n");
+const FUNCTION_FIELD_RHS_MISMATCH_SOURCE = [
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const first = { callback: (value: i16): i16 => { return value } }",
+	"    const second = { callback: (): i16 => { return 0 } }",
+	"    first.callback = second.callback",
+	"}",
+	"main()",
+].join("\n");
+const PARENTHESIZED_FUNCTION_FIELD_RHS_MATCH_SOURCE = [
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const first = { callback: (value: i16): i16 => { return value } }",
+	"    const second = { callback: (value: i16): i16 => { return value } }",
+	"    first.callback = (second.callback)",
+	"}",
+	"main()",
+].join("\n");
+const PARENTHESIZED_FUNCTION_FIELD_RHS_MISMATCH_SOURCE = [
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const first = { callback: (value: i16): i16 => { return value } }",
+	"    const second = { callback: (): i16 => { return 0 } }",
+	"    first.callback = (second.callback)",
+	"}",
+	"main()",
+].join("\n");
+const EXPECTED_NESTED_FUNCTION_FIELD_MISMATCH_MESSAGE = formatDiagnosticMessage(
+	{
+		code: ERROR_CODE.functionFieldSignatureMismatch,
+		params: {
+			name: "nested.inner.fun",
+			expected: "(value: i16) => i16",
+			actual: "() => i16",
+			detail: "parameter count (expected 1, found 0)",
+		},
+	},
+);
+const EXPECTED_FUNCTION_FIELD_RHS_MISMATCH_MESSAGE = formatDiagnosticMessage({
+	code: ERROR_CODE.functionFieldSignatureMismatch,
+	params: {
+		name: "first.callback",
+		expected: "(i16) => i16",
+		actual: "() => i16",
+		detail: "parameter count (expected 1, found 0)",
+	},
+});
 
 const MISSING_IMPORT_BRACE_SOURCE = "import { X";
 const MISSING_IMPORT_BRACE_TRAILING_SOURCE = [
@@ -1280,6 +1391,142 @@ const checkCoreLibraryDocumentHasNoDuplicateDeclaration = async () => {
 	);
 };
 
+const checkShorthandPropertyLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(SHORTHAND_PROPERTY_SOURCE);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	const cascadingCodes = [
+		ERROR_CODE.unsupportedLocalClosure,
+		ERROR_CODE.duplicateDeclaration,
+		ERROR_CODE.unreachableCode,
+	];
+	const cascadingCount = diagnostics.filter((diagnostic) => {
+		return cascadingCodes.includes(diagnostic.code);
+	}).length;
+	return expectEqual(
+		"LSP reports one shorthand diagnostic without a closure cascade",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic?.message,
+			errorDiagnostic
+				? `${errorDiagnostic.range.start.line + 1}:${errorDiagnostic.range.start.character + 1}`
+				: "none",
+			cascadingCount,
+		].join("|"),
+		[
+			1,
+			ERROR_CODE.shorthandPropertyNotSupported,
+			EXPECTED_SHORTHAND_PROPERTY_MESSAGE,
+			"4:14",
+			0,
+		].join("|"),
+	);
+};
+
+const checkFunctionFieldSignatureLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(FUNCTION_FIELD_MISMATCH_SOURCE);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	return expectEqual(
+		"LSP reports one function-field signature mismatch at the assigned value",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic?.message,
+			errorDiagnostic
+				? `${errorDiagnostic.range.start.line + 1}:${errorDiagnostic.range.start.character + 1}`
+				: "none",
+		].join("|"),
+		[
+			1,
+			ERROR_CODE.functionFieldSignatureMismatch,
+			EXPECTED_FUNCTION_FIELD_MISMATCH_MESSAGE,
+			"8:23",
+		].join("|"),
+	);
+};
+
+const checkNestedFunctionFieldSignatureLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(
+		NESTED_FUNCTION_FIELD_MISMATCH_SOURCE,
+	);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	return expectEqual(
+		"LSP resolves a nested receiver when reporting a function-field mismatch",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic?.message,
+			errorDiagnostic
+				? `${errorDiagnostic.range.start.line + 1}:${errorDiagnostic.range.start.character + 1}`
+				: "none",
+		].join("|"),
+		[
+			1,
+			ERROR_CODE.functionFieldSignatureMismatch,
+			EXPECTED_NESTED_FUNCTION_FIELD_MISMATCH_MESSAGE,
+			"8:35",
+		].join("|"),
+	);
+};
+
+const checkFunctionFieldRhsCopyLspDiagnostic = () => {
+	const matchingDiagnostics = computeEntryDiagnostics(
+		FUNCTION_FIELD_RHS_MATCH_SOURCE,
+	);
+	const mismatchDiagnostics = computeEntryDiagnostics(
+		FUNCTION_FIELD_RHS_MISMATCH_SOURCE,
+	);
+	const mismatchDiagnostic = findErrorDiagnostic(mismatchDiagnostics);
+	return expectEqual(
+		"LSP accepts a copied function field with the same signature and rejects a different one",
+		[
+			countErrorDiagnostics(matchingDiagnostics),
+			countErrorDiagnostics(mismatchDiagnostics),
+			mismatchDiagnostic?.code,
+			mismatchDiagnostic?.message,
+			mismatchDiagnostic
+				? `${mismatchDiagnostic.range.start.line + 1}:${mismatchDiagnostic.range.start.character + 1}`
+				: "none",
+		].join("|"),
+		[
+			0,
+			1,
+			ERROR_CODE.functionFieldSignatureMismatch,
+			EXPECTED_FUNCTION_FIELD_RHS_MISMATCH_MESSAGE,
+			"6:22",
+		].join("|"),
+	);
+};
+
+const checkParenthesizedFunctionFieldRhsCopyLspDiagnostic = () => {
+	const matchingDiagnostics = computeEntryDiagnostics(
+		PARENTHESIZED_FUNCTION_FIELD_RHS_MATCH_SOURCE,
+	);
+	const mismatchDiagnostics = computeEntryDiagnostics(
+		PARENTHESIZED_FUNCTION_FIELD_RHS_MISMATCH_SOURCE,
+	);
+	const mismatchDiagnostic = findErrorDiagnostic(mismatchDiagnostics);
+	return expectEqual(
+		"LSP resolves a parenthesized copied function field and rejects a different signature",
+		[
+			countErrorDiagnostics(matchingDiagnostics),
+			countErrorDiagnostics(mismatchDiagnostics),
+			mismatchDiagnostic?.code,
+			mismatchDiagnostic?.message,
+			mismatchDiagnostic
+				? `${mismatchDiagnostic.range.start.line + 1}:${mismatchDiagnostic.range.start.character + 1}`
+				: "none",
+		].join("|"),
+		[
+			0,
+			1,
+			ERROR_CODE.functionFieldSignatureMismatch,
+			EXPECTED_FUNCTION_FIELD_RHS_MISMATCH_MESSAGE,
+			"6:22",
+		].join("|"),
+	);
+};
+
 export const runLspDiagnosticsChecks = async () => {
 	return [
 		checkMissingImportBraceReportsSingleError(),
@@ -1301,6 +1548,11 @@ export const runLspDiagnosticsChecks = async () => {
 		await checkRepeatedFunctionNameParameterLspDiagnostic(),
 		await checkBlockShadowLspDiagnostics(),
 		await checkImportedReferenceFieldLspDiagnostics(),
+		checkShorthandPropertyLspDiagnostic(),
+		checkFunctionFieldSignatureLspDiagnostic(),
+		checkNestedFunctionFieldSignatureLspDiagnostic(),
+		checkFunctionFieldRhsCopyLspDiagnostic(),
+		checkParenthesizedFunctionFieldRhsCopyLspDiagnostic(),
 		checkUnconvertibleInterpolationLspDiagnostic(),
 		checkCompoundLiteralInterpolationLspDiagnostic(),
 		checkConvertibleInterpolationLspDiagnostics(),

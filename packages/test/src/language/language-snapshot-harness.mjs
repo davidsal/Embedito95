@@ -98,14 +98,24 @@ export const createLibraries = (overrides = {}) => {
 // the diagnostics, so generators do not repeat the three calls.
 export const parseSource = (source) => {
 	const { tokens } = tokenize(source);
-	const { ast, comments } = parse(tokens, source);
-	return { ast, comments };
+	const { ast, comments, errors } = parse(tokens, source);
+	return { ast, comments, errors };
 };
 
 export const checkSource = (source, libraries) => {
 	const { ast, comments } = parseSource(source);
 	const { errors } = check(ast, { ...libraries, comments });
 	return { ast, errors };
+};
+
+// Same pipeline as `checkSource`, but keeps the parser diagnostics too. A
+// parser error that recovers cleanly (e.g. an unsupported shorthand property)
+// produces no checker diagnostic, so a generator that asserts "only this
+// diagnostic" must see the parse result as well.
+export const checkSourceWithParserErrors = (source, libraries) => {
+	const { ast, comments, errors: parserErrors } = parseSource(source);
+	const { errors } = check(ast, { ...libraries, comments });
+	return { ast, errors: [...parserErrors, ...errors] };
 };
 
 // Resolvers for snippets that have no library calls / no per-name types.
