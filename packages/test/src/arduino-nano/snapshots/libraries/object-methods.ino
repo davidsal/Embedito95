@@ -17,27 +17,25 @@ struct Accumulator {
 	i16 value;
 };
 
-core_serial::SerialPort serial = core_serial::getSerial(core_serial::Serial::SERIAL_1);
+void printValue(i16 value);
 
-i16 sum(core_object::Object<Point> &self);
-i16 quadruple(core_object::Object<Accumulator> &self);
-i16 twice(core_object::Object<Accumulator> &self);
+core_serial::SerialPort serial = core_serial::getSerial(core_serial::Serial::SERIAL_1);
+core_object::Object<Handler> handler = core_object::Object<Handler>(Handler{ printValue });
+
+i16 sum(core_object::Object<Point> p) {
+	return p->x + p->y;
+}
+
+i16 twice(core_object::Object<Accumulator> acc) {
+	return acc->value * (i16)(2);
+}
+
+i16 quadruple(core_object::Object<Accumulator> acc) {
+	return twice(acc) * (i16)(2);
+}
 
 void printValue(i16 value) {
 	serial.sendLine(value);
-}
-
-i16 sum(core_object::Object<Point> &self) {
-
-	return self->x + self->y;
-}
-
-i16 quadruple(core_object::Object<Accumulator> &self) {
-	return twice(self) * 2;
-}
-
-i16 twice(core_object::Object<Accumulator> &self) {
-	return self->value * (i16)(2);
 }
 
 void setup() {
@@ -53,7 +51,6 @@ void setup() {
 	alias->y = 20;
 	serial.sendLine(sum(p));
 	serial.sendLine(sum(alias));
-	core_object::Object<Handler> handler = core_object::Object<Handler>(Handler{ printValue });
 	handler->onEvent(7);
 	core_object::Object<Accumulator> acc = core_object::Object<Accumulator>(Accumulator{ 3 });
 	serial.sendLine(quadruple(acc));

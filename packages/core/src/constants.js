@@ -56,6 +56,7 @@ export const ERROR_CODE = {
 	invalidNumber: `${ERROR_PREFIX}invalidNumber`,
 	shorthandPropertyNotSupported: `${ERROR_PREFIX}shorthandPropertyNotSupported`,
 	undefinedReference: `${ERROR_PREFIX}undefinedReference`,
+	thisNotSupported: `${ERROR_PREFIX}thisNotSupported`,
 	missingRequiredFunction: `${ERROR_PREFIX}missingRequiredFunction`,
 	unusedFunction: `${ERROR_PREFIX}unusedFunction`,
 	missingSetupCall: `${ERROR_PREFIX}missingSetupCall`,

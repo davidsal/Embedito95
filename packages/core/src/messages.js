@@ -35,6 +35,8 @@ const DIAG_MESSAGES = {
 	[ERROR_CODE.shorthandPropertyNotSupported]:
 		"Object property shorthand '{name}' is not supported; write '{name}: {name}' instead.",
 	[ERROR_CODE.undefinedReference]: "'{name}' is not defined",
+	[ERROR_CODE.thisNotSupported]:
+		"'this' is not supported: use a closure factory for mutable private state, or a free function that receives the object as a parameter for public data.",
 	[ERROR_CODE.unusedImport]: "Unused import '{name}'",
 	[ERROR_CODE.preferConst]:
 		"'{name}' is declared with 'let' but is never reassigned. Prefer 'const'.",

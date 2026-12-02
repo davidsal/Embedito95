@@ -66,21 +66,32 @@ const config: SensorConfig = { pin: 3, label: "dht22" }
 
 - Missing required fields are an error; optional fields may be omitted.
 - Objects are heap-backed handles that share storage when copied.
-- A method is a function-typed member of the `type`; inside it, `this` refers to
-  the object:
+- A `type` declares only fields and function-typed members (callback records);
+  it never contains method bodies. Behavior is written as free functions that
+  receive the handle:
 
 ```e95
 type Counter = {
     value: i16
-    increment: () => void
 }
 
-const counter: Counter = {
-    value: 0,
-    increment: () => {
-        this.value = this.value + 1
-    }
+const increment = (counter: Counter) => {
+    counter.value = counter.value + 1
 }
+
+const counter: Counter = { value: 0 }
+increment(counter)
+```
+
+- Function-typed members describe callbacks. A literal stores named functions
+  in its slots:
+
+```e95
+type Handler = {
+    onEvent: (value: i16) => void
+}
+
+const handler: Handler = { onEvent: handleEvent }
 ```
 
 ## Enums

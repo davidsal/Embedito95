@@ -1,0 +1,32 @@
+// e95 has no implicit receiver: any `this` is a single dedicated error.
+// The diagnostic is emitted once per `this` node at its real location;
+// `this.<member>`, `this.method()` and nested `this` chains must not cascade
+// into undefinedReference or member/argument diagnostics.
+// bare this expression -> thisNotSupported
+diagnostics:
+- error error.thisNotSupported @ 8:30: 'this' is not supported: use a closure factory for mutable private state, or a free function that receives the object as a parameter for public data.
+
+// this field read -> thisNotSupported
+diagnostics:
+- error error.thisNotSupported @ 8:30: 'this' is not supported: use a closure factory for mutable private state, or a free function that receives the object as a parameter for public data.
+
+// this field write -> thisNotSupported
+diagnostics:
+- error error.thisNotSupported @ 8:23: 'this' is not supported: use a closure factory for mutable private state, or a free function that receives the object as a parameter for public data.
+
+// nested this.inner.field chain -> thisNotSupported
+diagnostics:
+- error error.thisNotSupported @ 11:30: 'this' is not supported: use a closure factory for mutable private state, or a free function that receives the object as a parameter for public data.
+
+// this method call -> thisNotSupported
+diagnostics:
+- error error.thisNotSupported @ 10:22: 'this' is not supported: use a closure factory for mutable private state, or a free function that receives the object as a parameter for public data.
+
+// this inside a nested closure -> thisNotSupported
+diagnostics:
+- error error.thisNotSupported @ 9:56: 'this' is not supported: use a closure factory for mutable private state, or a free function that receives the object as a parameter for public data.
+
+// two this nodes in one expression -> one diagnostic each
+diagnostics:
+- error error.thisNotSupported @ 10:29: 'this' is not supported: use a closure factory for mutable private state, or a free function that receives the object as a parameter for public data.
+- error error.thisNotSupported @ 10:41: 'this' is not supported: use a closure factory for mutable private state, or a free function that receives the object as a parameter for public data.

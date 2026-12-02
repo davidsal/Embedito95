@@ -29,6 +29,7 @@ import { listStrictEqualitySnapshots } from "./src/language/generate-strict-equa
 import { listStringMethodsSnapshots } from "./src/language/generate-string-methods.mjs";
 import { listStringMutationSnapshots } from "./src/language/generate-string-mutation.mjs";
 import { listSwitchExhaustivenessSnapshots } from "./src/language/generate-switch-exhaustiveness.mjs";
+import { listThisUsageSnapshots } from "./src/language/generate-this-usage.mjs";
 import { listTimerLibrarySnapshots } from "./src/language/generate-timer-library.mjs";
 import { listTypeTableSnapshots } from "./src/language/generate-type-table.mjs";
 import { listUnusedDeclarationSnapshots } from "./src/language/generate-unused-declarations.mjs";
@@ -70,6 +71,7 @@ export const listLanguageSnapshots = () => {
 		...listVariableScopingSnapshots(),
 		...listUnusedDeclarationSnapshots(),
 		...listStrictEqualitySnapshots(),
+		...listThisUsageSnapshots(),
 		...listAsyncUsageSnapshots(),
 	];
 };

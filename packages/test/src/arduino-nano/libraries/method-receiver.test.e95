@@ -47,7 +47,7 @@ type Screen = {
 const makeScreen = (writer: Counter): Screen => {
     return {
         paint: () => {
-            this.writer.increment()
+            writer.increment()
         }
     }
 }

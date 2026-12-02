@@ -49,6 +49,7 @@ import {
 	resolveProjectTypes,
 } from "./return-projects.js";
 import { checkTemplateLiteralExpressions } from "./template-literal-checks.js";
+import { checkThisUsage, dropThisCascadeDiagnostics } from "./this-usage.js";
 import { checkTypeArguments } from "./type-arguments.js";
 import { resolveWordDataType } from "./type-resolution.js";
 import { checkTypeUnions } from "./union-checks.js";
@@ -279,6 +280,7 @@ export const check = (ast, libs = {}) => {
 
 	checkLiteralAndArrayUsage(state);
 	checkMissingInitializers(state);
+	checkThisUsage(state);
 	checkUndefinedReferences(state);
 	checkUsedBeforeDeclaration(state);
 	checkScopeDuplicates(state);
@@ -290,5 +292,16 @@ export const check = (ast, libs = {}) => {
 
 	errors.sort(compareErrorsByPosition);
 
-	return { ast, errors, exported, variableTypes, userFunctionReturnTypes };
+	const focusedErrors = dropThisCascadeDiagnostics(
+		errors,
+		state.thisRootedRanges,
+	);
+
+	return {
+		ast,
+		errors: focusedErrors,
+		exported,
+		variableTypes,
+		userFunctionReturnTypes,
+	};
 };

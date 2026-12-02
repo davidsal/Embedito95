@@ -54,16 +54,10 @@ export const checkUndefinedReferences = (state) => {
 				}
 				return;
 			}
+			// `this` is rejected by `checkThisUsage` with a single dedicated
+			// diagnostic. Do not also resolve it here, or every use would also
+			// report `undefinedReference` (and cascade into `this.<member>`).
 			if (node.type === AST_NODE.thisExpression) {
-				if (selfContextStack.length === 0) {
-					state.errors.push(
-						makeDiagnostic({
-							code: ERROR_CODE.undefinedReference,
-							params: { name: "this" },
-							location: node.loc,
-						}),
-					);
-				}
 				return;
 			}
 			if (node.type === AST_NODE.callExpression && node.callee) {
@@ -72,37 +66,13 @@ export const checkUndefinedReferences = (state) => {
 				return false;
 			}
 			if (node.type === AST_NODE.memberExpression) {
-				walk(node.object, options);
-				const memberName = node.property?.name;
+				// A `this.<member>` chain is covered by the `this` diagnostic;
+				// checking the member again here would only add noise.
 				if (node.object?.type === AST_NODE.thisExpression) {
-					if (selfContextStack.length === 0) {
-						state.errors.push(
-							makeDiagnostic({
-								code: ERROR_CODE.undefinedReference,
-								params: { name: "this" },
-								location: node.object.loc,
-							}),
-						);
-					} else if (memberName) {
-						const typeName = selfContextStack[selfContextStack.length - 1];
-						const type = state.objectTypes[typeName];
-						if (
-							type &&
-							!type.fields?.[memberName] &&
-							!type.methods?.[memberName] &&
-							!type.capturedFieldTypes?.has(memberName)
-						) {
-							state.errors.push(
-								makeDiagnostic({
-									code: ERROR_CODE.undefinedReference,
-									params: { name: `this.${memberName}` },
-									location: node.property.loc ?? node.loc,
-								}),
-							);
-						}
-					}
 					return false;
 				}
+				walk(node.object, options);
+				const memberName = node.property?.name;
 				if (node.object?.type === AST_NODE.identifier && memberName) {
 					if (
 						node.property?.name &&
