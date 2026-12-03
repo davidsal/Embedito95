@@ -211,31 +211,6 @@ export const resolveCallArgumentCompletions = (context) => {
 	return NOT_HANDLED;
 };
 
-export const resolveThisMemberCompletions = (context) => {
-	const { beforeCursor, syntaxTree, allExports, position } = context;
-	const thisMatch = beforeCursor.match(/this\.([a-zA-Z0-9_]*)$/);
-
-	if (!thisMatch) {
-		return NOT_HANDLED;
-	}
-
-	const objectTypeName = findEnclosingObjectType(syntaxTree, position);
-
-	if (!objectTypeName) {
-		return NOT_HANDLED;
-	}
-
-	const members = getTypeMembers(syntaxTree, objectTypeName, allExports);
-
-	if (members.length === 0) {
-		return NOT_HANDLED;
-	}
-
-	const prefix = thisMatch[1].toLowerCase();
-
-	return buildMemberCompletionItems(members, prefix);
-};
-
 const buildTypeMethodCompletionItems = (typeMethods, prefix) => {
 	const members = Object.entries(typeMethods).filter(([name]) => {
 		return !prefix || name.toLowerCase().startsWith(prefix);

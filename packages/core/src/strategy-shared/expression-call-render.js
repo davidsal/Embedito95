@@ -14,6 +14,27 @@ import { renderExpression } from "./expression.js";
 
 const FREE_METHOD_RECEIVER_TEMP_PREFIX = "_e95_receiver";
 
+// The binding visible at the call site, if any. A value binding (a parameter,
+// an alias or a data variable) shadows an import; a local function declaration is
+// still a binding, but it carries its own parameter metadata, so it must not be
+// treated like a shadowed import.
+const resolveVisibleBinding = (name, node, context) => {
+	return context.resolveVisibleReferenceBinding?.(name, node?.loc) ?? null;
+};
+
+const suppressesLibraryBinding = (binding) => {
+	return Boolean(binding) && !binding.functionExpression;
+};
+
+// Returns null when a value binding shadows the imported callee, so the renderer
+// keeps the local C++ name and the local signature.
+const resolveImportedCalleeName = (name, node, context) => {
+	if (suppressesLibraryBinding(resolveVisibleBinding(name, node, context))) {
+		return null;
+	}
+	return context.resolveImportedName?.(name) ?? name;
+};
+
 // Derive the temporary from the call site so two nested temporary receivers in
 // the same expression do not shadow each other.
 const makeFreeMethodReceiverTempName = (node) => {
@@ -50,6 +71,9 @@ const renderFreeObjectMethodCall = (
 
 const resolveLibraryNamespaceObject = (node, context) => {
 	if (node?.type !== AST_NODE.identifier) {
+		return null;
+	}
+	if (resolveVisibleBinding(node.name, node, context)) {
 		return null;
 	}
 	const originalName = context.resolveImportedName?.(node.name) ?? node.name;
@@ -131,15 +155,30 @@ const renderTemporaryFreeMethodCall = (
 
 export const renderCallExpression = (node, context, lines) => {
 	const calleeName = node.callee?.name;
-	const paramTypes = calleeName ? context.libParamTypes?.[calleeName] : null;
-	const paramDefaults = calleeName
-		? context.libParamDefaults?.[calleeName]
-		: null;
+	// A value binding that shadows an import must not inherit the library's
+	// parameter metadata; the local signature wins. A local function declaration
+	// keeps its own metadata (already present in `libParamTypes`).
+	const shadowedImport =
+		Boolean(calleeName) &&
+		suppressesLibraryBinding(
+			resolveVisibleBinding(calleeName, node.callee, context),
+		);
+	const paramTypes =
+		calleeName && !shadowedImport ? context.libParamTypes?.[calleeName] : null;
+	const paramDefaults =
+		calleeName && !shadowedImport
+			? context.libParamDefaults?.[calleeName]
+			: null;
 
 	if (node.callee?.type === AST_NODE.identifier && calleeName) {
-		const originalName =
-			context.resolveImportedName?.(calleeName) ?? calleeName;
-		const factoryType = context.closureFactoryTypes?.get(originalName);
+		const originalName = resolveImportedCalleeName(
+			calleeName,
+			node.callee,
+			context,
+		);
+		const factoryType = originalName
+			? context.closureFactoryTypes?.get(originalName)
+			: null;
 		if (factoryType) {
 			const args = renderCallArguments(
 				node,
@@ -222,7 +261,7 @@ export const renderCallExpression = (node, context, lines) => {
 	const resolvedParamTypes = resolveSignatureParamTypes(signature);
 	const resolvedParamDefaults = resolveSignatureParamDefaults(signature);
 	const originalName = calleeName
-		? (context.resolveImportedName?.(calleeName) ?? calleeName)
+		? resolveImportedCalleeName(calleeName, node.callee, context)
 		: null;
 	const definition = originalName
 		? context.libFunctionDefinitions?.[originalName]

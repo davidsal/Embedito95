@@ -3,6 +3,7 @@ import {
 	isNumericType,
 	rangeFitsWithin,
 	resolveOverloadSignature,
+	resolveVisibleReferenceBinding,
 	TYPE_RANGES,
 } from "../checker/index.js";
 import { INTEGER_TYPES } from "../checker/types.js";
@@ -46,6 +47,15 @@ export const resolveSignatureParamDefaults = (signature) => {
 // definitions carry `signatures`; local functions fall back to their single
 // declared parameter list.
 export const resolveCallSignature = (node, calleeName, context) => {
+	const localBinding = context.resolveVisibleReferenceBinding?.(
+		calleeName,
+		node.callee?.loc,
+	);
+	// A value binding (parameter, alias or data variable) shadows an import; a
+	// local function declaration keeps its own (non-library) resolution.
+	if (localBinding && !localBinding.functionExpression) {
+		return null;
+	}
 	const originalName = context.resolveImportedName?.(calleeName) ?? calleeName;
 	const definition = context.libFunctionDefinitions?.[originalName];
 	if (!definition) {

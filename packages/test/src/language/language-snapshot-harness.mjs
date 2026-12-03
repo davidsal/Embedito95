@@ -9,6 +9,7 @@ import {
 	AST_NODE,
 	buildLibraryFunctionDefinitions,
 	check,
+	collectImportAliases,
 	collectLibraryModuleInfo,
 	collectObjectLiteralTypes,
 	DEFAULT_WORD_SIZE,
@@ -97,14 +98,24 @@ export const createLibraries = (overrides = {}) => {
 // the diagnostics, so generators do not repeat the three calls.
 export const parseSource = (source) => {
 	const { tokens } = tokenize(source);
-	const { ast, comments } = parse(tokens, source);
-	return { ast, comments };
+	const { ast, comments, errors } = parse(tokens, source);
+	return { ast, comments, errors };
 };
 
 export const checkSource = (source, libraries) => {
 	const { ast, comments } = parseSource(source);
 	const { errors } = check(ast, { ...libraries, comments });
 	return { ast, errors };
+};
+
+// Same pipeline as `checkSource`, but keeps the parser diagnostics too. A
+// parser error that recovers cleanly (e.g. an unsupported shorthand property)
+// produces no checker diagnostic, so a generator that asserts "only this
+// diagnostic" must see the parse result as well.
+export const checkSourceWithParserErrors = (source, libraries) => {
+	const { ast, comments, errors: parserErrors } = parseSource(source);
+	const { errors } = check(ast, { ...libraries, comments });
+	return { ast, errors: [...parserErrors, ...errors] };
 };
 
 // Resolvers for snippets that have no library calls / no per-name types.
@@ -192,6 +203,7 @@ export const readLibraryContext = ({
 	return {
 		libraries,
 		resolveLibraryCallType: resolveLibraryCallType.bind(null, definitions),
+		resolveImportedFunction: (name) => definitions[name],
 		objectTypes: moduleInfo.objectTypes,
 	};
 };
@@ -310,12 +322,19 @@ const resolveExpressionProbe = (
 export const renderLibraryCase = (testCase, context) => {
 	const source = `${testCase.body}\n`;
 	const { ast, errors } = checkSource(source, context.libraries);
+	const importAliases = collectImportAliases(ast);
+	const resolveImportedFunction = context.resolveImportedFunction
+		? (name) => {
+				return context.resolveImportedFunction(importAliases.get(name) ?? name);
+			}
+		: null;
 	const { variableTypes, resolveCallType } = resolveProjectTypes(
 		ast,
 		resolveWordDataType(DEFAULT_WORD_SIZE),
 		context.resolveLibraryCallType,
 		DEFAULT_WORD_SIZE,
 		context.objectTypes,
+		resolveImportedFunction,
 	);
 
 	const diagnosticLines = errors.map((error) => {

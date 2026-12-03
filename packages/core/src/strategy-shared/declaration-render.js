@@ -1,4 +1,5 @@
 import {
+	decodeFunctionType,
 	decodeObjectShape,
 	isNarrowedAt,
 	isNullableType,
@@ -28,6 +29,7 @@ import {
 	resolveMemberReceiverType,
 } from "./expression.js";
 import { formatFloat64Literal } from "./float-format.js";
+import { renderDecodedFunctionPointer } from "./function-pointer.js";
 import { renderTypedObjectLiteral } from "./object-literal-render.js";
 import {
 	renderOptionalNull,
@@ -46,6 +48,23 @@ const renderDefaultInitializer = (variableType, context) => {
 		return formatFloat64Literal(0, true);
 	}
 	return "0";
+};
+
+// The resolver the declaration renderers pass to `resolveVariableType`, so an
+// anonymous object literal declared locally infers imported function fields with
+// their real signature instead of falling back to the word type.
+const contextImportedFunctionResolver = (context) => {
+	if (!context.libFunctionDefinitions) {
+		return null;
+	}
+	const resolveImportedName = context.resolveImportedName;
+	return (name) => {
+		return (
+			context.libFunctionDefinitions[
+				resolveImportedName ? resolveImportedName(name) : name
+			] ?? null
+		);
+	};
 };
 
 const resolveObjectAssignmentHandleTarget = (
@@ -117,6 +136,7 @@ export const renderVariableDeclaration = (node, context, lines) => {
 		context.resolveCallType,
 		context.wordSize,
 		context.objectTypes,
+		contextImportedFunctionResolver(context),
 	);
 	const memberEnum =
 		resolvedType === UNRESOLVED_TYPE &&
@@ -124,13 +144,27 @@ export const renderVariableDeclaration = (node, context, lines) => {
 			? context.libEnumMemberToType?.[declaration.init.property?.name]
 			: null;
 	const variableType = memberEnum ?? resolvedType;
+	const functionType = decodeFunctionType(variableType);
+	if (functionType) {
+		const renderedInit = declaration?.init
+			? renderGroupedExpression(declaration.init, context, lines)
+			: renderDefaultInitializer(variableType, context);
+		lines.push(
+			`${renderDecodedFunctionPointer(name, functionType, context.toCType)} = ${renderedInit};`,
+		);
+		return;
+	}
 	const isHandleCast = isObjectHandleCast(declaration?.init, context);
 	const cType = isHandleCast
 		? `${context.objectStorageCType(variableType)}*`
 		: context.toCType(variableType);
 	const isObjectType =
 		Boolean(context.objectTypes?.[variableType]) ||
-		Boolean(context.isObjectHandle?.(variableType));
+		Boolean(context.isObjectHandle?.(variableType)) ||
+		// An anonymous object shape lowers to a record whose function-pointer
+		// members are reassignable; a value record is mutable even when the
+		// binding is declared `const`, so it must not be emitted as `const`.
+		isObjectShapeType(variableType);
 	const isHandleType = isObjectType || variableType === DATA_TYPE.string;
 	const kindPrefix = node.kind === CONST_KIND && !isHandleType ? "const " : "";
 	const floatContext = isFloatType(variableType) ? variableType : null;
@@ -222,6 +256,7 @@ export const renderForInit = (node, context, lines) => {
 			context.resolveCallType,
 			context.wordSize,
 			context.objectTypes,
+			contextImportedFunctionResolver(context),
 		);
 		const memberEnum =
 			resolvedType === UNRESOLVED_TYPE &&
@@ -229,6 +264,13 @@ export const renderForInit = (node, context, lines) => {
 				? context.libEnumMemberToType?.[declaration.init.property?.name]
 				: null;
 		const variableType = memberEnum ?? resolvedType;
+		const functionType = decodeFunctionType(variableType);
+		if (functionType) {
+			const renderedInit = declaration?.init
+				? renderGroupedExpression(declaration.init, context, lines)
+				: renderDefaultInitializer(variableType, context);
+			return `${renderDecodedFunctionPointer(declaration?.id?.name, functionType, context.toCType)} = ${renderedInit}`;
+		}
 		const renderedInit = declaration?.init
 			? renderGroupedExpression(declaration.init, context, lines)
 			: renderDefaultInitializer(variableType, context);

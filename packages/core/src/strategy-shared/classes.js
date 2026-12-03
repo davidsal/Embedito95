@@ -1,8 +1,8 @@
-import { decodeObjectShape } from "../checker/index.js";
+import { decodeFunctionType, decodeObjectShape } from "../checker/index.js";
 import { isFloatType, optionalName } from "./c-types.js";
 import { renderExpression } from "./expression.js";
 import { renderFunctionPointer } from "./function-pointer.js";
-import { hasDataFields } from "./object-info.js";
+import { hasFunctionPointerMethods } from "./object-info.js";
 import { renderMethod } from "./object-methods.js";
 
 // A declared callback-record slot with no implementation in the factory: a null
@@ -47,11 +47,12 @@ export const renderTypeDeclaration = (node, context) => {
 // A SHARED closure keeps no private `Ref<Body>` box: its captured state becomes
 // the fields of the public struct, and the value is held in a
 // `core_object::Object<T>` handle exactly like a data object. A plain named
-// handle type with methods uses the same struct shape (fields only). A CALLBACK
-// RECORD (0 data fields, >=1 method) has no state to back free functions, so its
-// methods are declared as function-pointer members instead. A closure carries
-// `fieldsInOrder` (captured fields, possibly none); a plain type falls back to
-// its declared `fields` in declaration order.
+// type with function signatures uses the same struct shape but declares every
+// method as a function-pointer MEMBER. A stateful closure is the only shape
+// whose methods stay FREE functions over `Object<T>`; a callback record (0 data
+// fields) keeps function-pointer members too. A closure carries `fieldsInOrder`
+// (captured fields, possibly none); a plain type falls back to its declared
+// `fields` in declaration order.
 export const resolveSharedObjectFields = (typeName, objectTypes, context) => {
 	const info = objectTypes?.[typeName];
 	if (!info) {
@@ -82,7 +83,7 @@ const renderSharedObjectStruct = (typeName, objectTypes, context) => {
 			`\t${field.optional ? optionalName(field.cType) : field.cType} ${field.name};`,
 		);
 	}
-	if (!hasDataFields(info)) {
+	if (hasFunctionPointerMethods(info)) {
 		for (const [methodName, method] of Object.entries(info.methods ?? {})) {
 			lines.push(
 				renderFunctionPointerField({ name: methodName, ...method }, context),
@@ -187,6 +188,22 @@ export const renderAnonymousObjectType = (
 	const name = anonymousObjectTypes[shapeType]?.name ?? "_e95_Object";
 	const lines = [`struct ${name} {`];
 	for (const [fieldName, definition] of Object.entries(fields)) {
+		const functionType = decodeFunctionType(definition?.type);
+		if (functionType) {
+			lines.push(
+				renderFunctionPointerField(
+					{
+						name: fieldName,
+						params: functionType.parameterTypes.map((type) => {
+							return { type };
+						}),
+						returnType: functionType.returnType,
+					},
+					context,
+				),
+			);
+			continue;
+		}
 		const cType = context.toCType(definition?.type);
 		if (definition?.optional) {
 			lines.push(`\t${optionalName(cType)} ${fieldName};`);

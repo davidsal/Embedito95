@@ -1,6 +1,95 @@
 import { OBJECT_SHAPE_PREFIX } from "../constants.js";
 import { resolveAsyncTaskFieldType } from "./async-task-type.js";
 
+// A function field inside an anonymous object shape is encoded with its real
+// signature so the codegen can emit a `ret (*name)(params)` pointer instead of
+// falling back to the word type. The form `fn(ret)(param,param)` keeps every
+// separator inside parentheses, so it does not disturb the `;`/`:` shape
+// splitting (unlike the annotation form `(...) => ret`, whose `>` unbalances the
+// depth counter).
+const FUNCTION_TYPE_PREFIX = "fn";
+
+export const encodeFunctionType = ({ params, returnType }) => {
+	const parameterTypes = (params ?? [])
+		.map((param) => {
+			return param.type ?? "";
+		})
+		.join(",");
+	return `${FUNCTION_TYPE_PREFIX}(${returnType ?? ""})(${parameterTypes})`;
+};
+
+const isFunctionType = (type) => {
+	return (
+		typeof type === "string" && type.startsWith(`${FUNCTION_TYPE_PREFIX}(`)
+	);
+};
+
+const readBalancedGroup = (text, openIndex) => {
+	let depth = 0;
+	for (let index = openIndex; index < text.length; index += 1) {
+		const char = text[index];
+		if (char === "(") {
+			depth += 1;
+		} else if (char === ")") {
+			depth -= 1;
+			if (depth === 0) {
+				return {
+					content: text.slice(openIndex + 1, index),
+					end: index,
+				};
+			}
+		}
+	}
+	return null;
+};
+
+const splitParameterTypes = (text) => {
+	const segments = [];
+	let depth = 0;
+	let start = 0;
+	for (let index = 0; index < text.length; index += 1) {
+		const char = text[index];
+		if (char === "(" || char === "{" || char === "<") {
+			depth += 1;
+		} else if (char === ")" || char === "}" || char === ">") {
+			depth -= 1;
+		} else if (char === "," && depth === 0) {
+			segments.push(text.slice(start, index));
+			start = index + 1;
+		}
+	}
+	segments.push(text.slice(start));
+	return segments;
+};
+
+export const decodeFunctionType = (type) => {
+	if (!isFunctionType(type)) {
+		return null;
+	}
+	const returnGroup = readBalancedGroup(type, FUNCTION_TYPE_PREFIX.length);
+	if (!returnGroup) {
+		return null;
+	}
+	const parameterOpen = returnGroup.end + 1;
+	if (type[parameterOpen] !== "(") {
+		return null;
+	}
+	const parameterGroup = readBalancedGroup(type, parameterOpen);
+	if (!parameterGroup || parameterGroup.end !== type.length - 1) {
+		return null;
+	}
+	const parameterTypes =
+		parameterGroup.content.length === 0
+			? []
+			: splitParameterTypes(parameterGroup.content).map((parameterType) => {
+					return parameterType || null;
+				});
+	return {
+		returnType: returnGroup.content || null,
+		parameterTypes,
+	};
+};
+
 export const encodeObjectShape = (fields) => {
 	return `${OBJECT_SHAPE_PREFIX}{${Object.entries(fields)
 		.map(([name, definition]) => {

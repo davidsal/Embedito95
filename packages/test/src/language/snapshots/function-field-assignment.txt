@@ -1,0 +1,98 @@
+// A function field of an anonymous shape, a local callback record, or a named
+// type with data fields is a C function pointer, so reassigning it must match
+// the expected signature exactly: parameter count, parameter types and return
+// type (void included). Library methods still report methodAssignment and are
+// not validated as writable slots.
+// an anonymous function field accepts a matching function reference
+diagnostics:
+- none
+
+// a local callback-record method accepts a matching function reference
+diagnostics:
+- none
+
+// an anonymous function field rejects a different return type
+diagnostics:
+- error error.functionFieldSignatureMismatch @ 5:25: Function field 'handlers.onEvent' does not match the expected signature '(i16) => i16' (found '(value: i16) => void'): return type (expected 'i16', found 'void').
+- warning error.unusedParameter @ 5:25: Unused parameter 'value'
+
+// a local callback-record method rejects a different return type
+diagnostics:
+- warning error.unusedParameter @ 3:17: Unused parameter 'value'
+- error error.functionFieldSignatureMismatch @ 8:23: Function field 'handler.onEvent' does not match the expected signature '(value: i16) => i16' (found '(i16) => void'): return type (expected 'i16', found 'void').
+
+// an anonymous function field rejects a different parameter count
+diagnostics:
+- error error.functionFieldSignatureMismatch @ 7:24: Function field 'handlers.onEvent' does not match the expected signature '(i16) => i16' (found '() => i16'): parameter count (expected 1, found 0).
+
+// a local callback-record method rejects a different parameter count
+diagnostics:
+- warning error.unusedParameter @ 2:16: Unused parameter 'value'
+- error error.functionFieldSignatureMismatch @ 8:23: Function field 'handler.onEvent' does not match the expected signature '(value: i16) => void' (found '() => void'): parameter count (expected 1, found 0).
+
+// an anonymous function field rejects a different parameter type
+diagnostics:
+- error error.functionFieldSignatureMismatch @ 7:24: Function field 'handlers.onEvent' does not match the expected signature '(i16) => i16' (found '(u8) => i16'): parameter '' type (expected 'i16', found 'u8').
+
+// a local callback-record method rejects a different parameter type
+diagnostics:
+- warning error.unusedParameter @ 2:16: Unused parameter 'value'
+- warning error.unusedParameter @ 3:17: Unused parameter 'value'
+- error error.functionFieldSignatureMismatch @ 8:23: Function field 'handler.onEvent' does not match the expected signature '(value: i16) => void' (found '(u8) => void'): parameter 'value' type (expected 'i16', found 'u8').
+
+// a local alias with the same signature is accepted
+diagnostics:
+- none
+
+// a local alias with a different return type is rejected
+diagnostics:
+- warning error.unusedParameter @ 2:17: Unused parameter 'value'
+- error error.functionFieldSignatureMismatch @ 8:24: Function field 'handlers.onEvent' does not match the expected signature '(i16) => i16' (found '(i16) => void'): return type (expected 'i16', found 'void').
+
+// an imported alias with the same signature is accepted
+diagnostics:
+- none
+
+// a non-function value assigned to a function field is reported clearly
+diagnostics:
+- error error.functionFieldSignatureMismatch @ 6:24: Function field 'handlers.onEvent' does not match the expected signature '(i16) => i16' (found 'value is not a function'): value is not a function.
+
+// a nested anonymous function field accepts a matching function reference
+diagnostics:
+- none
+
+// a nested anonymous function field rejects a different signature
+diagnostics:
+- error error.functionFieldSignatureMismatch @ 6:35: Function field 'nested.inner.fun' does not match the expected signature '(i16) => i16' (found '() => i16'): parameter count (expected 1, found 0).
+
+// a function field copied from another object with the same signature is accepted
+diagnostics:
+- none
+
+// a function field copied from another object with a different signature is rejected
+diagnostics:
+- error error.functionFieldSignatureMismatch @ 6:22: Function field 'first.callback' does not match the expected signature '(i16) => i16' (found '() => i16'): parameter count (expected 1, found 0).
+
+// a parenthesized function field copied from another object with the same signature is accepted
+diagnostics:
+- none
+
+// a parenthesized function field copied from another object with a different signature is rejected
+diagnostics:
+- error error.functionFieldSignatureMismatch @ 6:22: Function field 'first.callback' does not match the expected signature '(i16) => i16' (found '() => i16'): parameter count (expected 1, found 0).
+
+// a parenthesized undefined identifier only reports the undefined reference
+diagnostics:
+- error error.undefinedReference @ 5:23: 'missing' is not defined
+
+// an imported alias with a different signature is rejected
+diagnostics:
+- error error.functionFieldSignatureMismatch @ 7:19: Function field 'reader.read' does not match the expected signature '(i16) => i16' (found '() => u32'): parameter count (expected 1, found 0).
+
+// a named type with fields accepts a matching function reference
+diagnostics:
+- none
+
+// a named type with fields rejects a different function signature
+diagnostics:
+- error error.functionFieldSignatureMismatch @ 11:23: Function field 'accumulator.add' does not match the expected signature '(value: i16) => i16' (found '(u8) => i16'): parameter 'value' type (expected 'i16', found 'u8').

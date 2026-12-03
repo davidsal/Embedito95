@@ -6,3 +6,21 @@
 export const hasDataFields = (objectInfo) => {
 	return Object.keys(objectInfo?.fields ?? {}).length > 0;
 };
+
+// A shared closure WITH captured state keeps its methods as free functions over
+// `Object<T> &self`. Every other named type - a callback record, or a plain
+// type that only declares function signatures - stores its methods as
+// function-pointer MEMBERS of the struct, so calls go through the slot
+// (`p->sum(args)`) instead of a free function (`sum(p, args)`).
+export const usesFreeObjectMethods = (objectInfo) => {
+	return Boolean(objectInfo?.isClosureClass && hasDataFields(objectInfo));
+};
+
+// True when a named type's declared methods are function-pointer MEMBERS (a
+// writable slot) rather than free functions over the handle.
+export const hasFunctionPointerMethods = (objectInfo) => {
+	return (
+		Object.keys(objectInfo?.methods ?? {}).length > 0 &&
+		!usesFreeObjectMethods(objectInfo)
+	);
+};

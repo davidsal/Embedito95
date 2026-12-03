@@ -105,6 +105,38 @@ export const parseArrayLiteral = (context) => {
 	};
 };
 
+const isPropertyTerminator = (token) => {
+	return (
+		token.type === TOKEN_TYPE.comma || token.type === TOKEN_TYPE.rightBrace
+	);
+};
+
+// `return { paint }` is not supported: an object property always needs an
+// explicit `key: value`. Instead of letting the missing colon cascade into
+// later diagnostics, report one actionable error and recover by reusing the
+// key as the value (`paint: paint`), which is what the author meant.
+const parseObjectPropertyValue = (context, keyToken, key) => {
+	const nextToken = peek(context);
+	const isShorthand =
+		keyToken?.type === TOKEN_TYPE.identifier && isPropertyTerminator(nextToken);
+	if (!isShorthand) {
+		expectRequired(context, TOKEN_TYPE.colon);
+		return parseExpression(context);
+	}
+	context.errors.push(
+		makeDiagnostic({
+			code: ERROR_CODE.shorthandPropertyNotSupported,
+			params: { name: key },
+			location: makeLocation(keyToken, extendLocation(keyToken)),
+		}),
+	);
+	return {
+		type: AST_NODE.identifier,
+		name: key,
+		loc: makeLocation(keyToken, extendLocation(keyToken)),
+	};
+};
+
 export const parseObjectLiteral = (context) => {
 	const start = consume(context);
 	const properties = [];
@@ -116,8 +148,7 @@ export const parseObjectLiteral = (context) => {
 			? consume(context)
 			: expectRequired(context, TOKEN_TYPE.identifier);
 		const key = keyToken?.value ?? "?";
-		expectRequired(context, TOKEN_TYPE.colon);
-		const value = parseExpression(context);
+		const value = parseObjectPropertyValue(context, keyToken, key);
 		const propertyStart = keyToken ?? start;
 		properties.push({
 			type: AST_NODE.objectProperty,

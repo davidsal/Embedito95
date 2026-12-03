@@ -4,6 +4,7 @@ import { checkCapturedFieldAccess } from "./captured-field-checks.js";
 import {
 	collectClosureCapturedFields,
 	collectClosureCapturedFieldTypes,
+	collectClosureFactories,
 } from "./closure-analysis.js";
 import { checkClosureUsage } from "./closure-checks.js";
 import { buildCheckContext } from "./context.js";
@@ -49,6 +50,7 @@ import {
 	resolveProjectTypes,
 } from "./return-projects.js";
 import { checkTemplateLiteralExpressions } from "./template-literal-checks.js";
+import { checkThisUsage, dropThisCascadeDiagnostics } from "./this-usage.js";
 import { checkTypeArguments } from "./type-arguments.js";
 import { resolveWordDataType } from "./type-resolution.js";
 import { checkTypeUnions } from "./union-checks.js";
@@ -112,6 +114,7 @@ export const check = (ast, libs = {}) => {
 			resolveLibraryCallType,
 			wordSize,
 			objectTypes,
+			(name) => libFunctionDefinitions[resolveImportedName(name)],
 		);
 	const narrowingRegions = collectNullNarrowing(ast);
 
@@ -189,6 +192,7 @@ export const check = (ast, libs = {}) => {
 		objectTypes,
 		objectTypeNames,
 		localObjectTypeNames: new Set(),
+		closureStatefulTypeNames: new Set(),
 		variableTypes,
 		resolveCallType,
 		narrowingRegions,
@@ -221,12 +225,19 @@ export const check = (ast, libs = {}) => {
 	checkTopLevelDeclarations(state);
 	checkTypeArguments(state);
 
+	for (const factory of collectClosureFactories(ast, objectTypes)) {
+		if (Object.keys(objectTypes[factory.returnType]?.fields ?? {}).length > 0) {
+			state.closureStatefulTypeNames.add(factory.returnType);
+		}
+	}
+
 	for (const [typeName, capturedFieldTypes] of collectClosureCapturedFieldTypes(
 		ast,
 		objectTypes,
 	)) {
 		if (objectTypes[typeName]) {
 			objectTypes[typeName].capturedFieldTypes = capturedFieldTypes;
+			state.closureStatefulTypeNames.add(typeName);
 		}
 	}
 
@@ -278,6 +289,7 @@ export const check = (ast, libs = {}) => {
 
 	checkLiteralAndArrayUsage(state);
 	checkMissingInitializers(state);
+	checkThisUsage(state);
 	checkUndefinedReferences(state);
 	checkUsedBeforeDeclaration(state);
 	checkScopeDuplicates(state);
@@ -289,5 +301,16 @@ export const check = (ast, libs = {}) => {
 
 	errors.sort(compareErrorsByPosition);
 
-	return { ast, errors, exported, variableTypes, userFunctionReturnTypes };
+	const focusedErrors = dropThisCascadeDiagnostics(
+		errors,
+		state.thisRootedRanges,
+	);
+
+	return {
+		ast,
+		errors: focusedErrors,
+		exported,
+		variableTypes,
+		userFunctionReturnTypes,
+	};
 };

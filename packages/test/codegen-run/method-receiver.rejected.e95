@@ -1,6 +1,6 @@
-// Every call below goes through `this.<field>` in a factory or object literal.
-// The checker must resolve the enclosing type and reject the call before the
-// codegen can emit `self->writer->missing()` / `self->count.value()`.
+// Invalid calls on captured handles and captured fields must be rejected by the
+// checker before codegen can emit a call to a missing method or resolve a
+// primitive value as a handle receiver.
 type Writer = {
     send: (value: i16) => void
 }
@@ -18,9 +18,9 @@ const makeWriter = (): Writer => {
 const makeScreen = (writer: Writer): Screen => {
     return {
         paint: () => {
-            this.writer.missing()
-            this.writer.send()
-            this.writer.send("bad")
+            writer.missing()
+            writer.send()
+            writer.send("bad")
         }
     }
 }
@@ -33,7 +33,7 @@ const makePrimitiveScreen = (): PrimitiveScreen => {
     const count: i16 = 1
     return {
         paint: () => {
-            this.count.value()
+            count.value()
         }
     }
 }
@@ -44,7 +44,6 @@ type Counter = {
 
 type Holder = {
     counter: Counter
-    run: () => void
 }
 
 const makeCounter = (start: i16): Counter => {
@@ -55,22 +54,21 @@ const makeCounter = (start: i16): Counter => {
     }
 }
 
-const holder: Holder = {
-    counter: makeCounter(1),
-    run: () => {
-        this.counter.missing()
-    }
+const probeHolder = (holder: Holder) => {
+    holder.counter.missing()
 }
 
-const setup = () => {}
-
-const main = () => {
-    setup()
+const setup = () => {
     const screen: Screen = makeScreen(makeWriter())
     screen.paint()
     const primitiveScreen: PrimitiveScreen = makePrimitiveScreen()
     primitiveScreen.paint()
-    holder.run()
+    const holder: Holder = { counter: makeCounter(1) }
+    probeHolder(holder)
+}
+
+const main = () => {
+    setup()
 }
 
 main()

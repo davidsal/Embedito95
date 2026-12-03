@@ -1,6 +1,11 @@
 import { AST_NODE, DATA_TYPE, ERROR_CODE } from "../constants.js";
 import { makeDiagnostic } from "../errors.js";
 import { getDeclaration } from "./declaration-accessors.js";
+import {
+	compareSignatures,
+	describeSignature,
+	NOT_A_FUNCTION_DETAIL,
+} from "./function-signature.js";
 import { getImportEffectiveName } from "./imports.js";
 import {
 	capturesLocalState,
@@ -8,9 +13,6 @@ import {
 } from "./object-method-validation.js";
 import { collectBoundNames } from "./references-checks.js";
 import { inferFunctionReturnType } from "./return-inference.js";
-
-const PARAMETER_SEPARATOR = ", ";
-const NOT_A_FUNCTION_DETAIL = "value is not a function";
 
 const addStatementBindingNames = (statement, names) => {
 	if (statement.type === AST_NODE.variableDeclaration) {
@@ -62,22 +64,6 @@ const resolveExpectedFunctionType = (param) => {
 	return param.typeAnnotation?.functionType ?? param.functionType ?? null;
 };
 
-const describeSignature = (signature) => {
-	if (!signature) {
-		return DATA_TYPE.void;
-	}
-	const parameters = (signature.params ?? [])
-		.map((param) => {
-			if (!param.type) {
-				return param.name ?? "";
-			}
-			return `${param.name}: ${param.type}`;
-		})
-		.join(PARAMETER_SEPARATOR);
-	const returnType = signature.returnType ?? DATA_TYPE.void;
-	return `(${parameters}) => ${returnType}`;
-};
-
 const resolveActualReturnType = (state, functionNode) => {
 	if (functionNode.returnType?.name) {
 		return functionNode.returnType.name;
@@ -119,28 +105,6 @@ const findUserFunctionNode = (state, name) => {
 	return declaration?.init?.type === AST_NODE.functionExpression
 		? declaration.init
 		: null;
-};
-
-const compareSignatures = (expected, actual) => {
-	const expectedParams = expected.params ?? [];
-	const actualParams = actual.params ?? [];
-	if (expectedParams.length !== actualParams.length) {
-		return `parameter count (expected ${expectedParams.length}, found ${actualParams.length})`;
-	}
-	for (const [index, expectedParam] of expectedParams.entries()) {
-		const actualParam = actualParams[index];
-		const expectedType = expectedParam.type ?? null;
-		const actualType = actualParam.type ?? null;
-		if (expectedType && actualType && expectedType !== actualType) {
-			return `parameter '${expectedParam.name}' type (expected '${expectedType}', found '${actualType}')`;
-		}
-	}
-	const expectedReturnType = expected.returnType ?? DATA_TYPE.void;
-	const actualReturnType = actual.returnType ?? DATA_TYPE.void;
-	if (expectedReturnType !== actualReturnType) {
-		return `return type (expected '${expectedReturnType}', found '${actualReturnType}')`;
-	}
-	return null;
 };
 
 const pushSignatureMismatch = (

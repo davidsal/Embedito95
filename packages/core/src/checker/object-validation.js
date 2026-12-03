@@ -7,7 +7,7 @@ import {
 import { makeDiagnostic } from "../errors.js";
 import { parseArrayType } from "./arrays.js";
 import { resolveExpressionType } from "./expressions.js";
-import { checkMethodOnlyObjectLiteral } from "./object-method-validation.js";
+import { checkInlineFunctionFieldCapture } from "./object-method-validation.js";
 import { isObjectShapeType } from "./object-shapes.js";
 import { isAssignableTo, isValueAssignable } from "./operators.js";
 import { isNullableType, isNullLiteralNode, TYPE_RANGES } from "./types.js";
@@ -265,7 +265,7 @@ export const validateObjectAssignment = (
 					localNames,
 					allowNullObjectDefaults,
 				),
-				...checkMethodOnlyObjectLiteral(
+				...checkInlineFunctionFieldCapture(
 					property.value,
 					expectedType,
 					objectTypes,

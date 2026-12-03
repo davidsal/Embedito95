@@ -10,7 +10,7 @@ import {
 	DATA_TYPE_TO_C_TYPE,
 	OBJECT_TYPE,
 } from "../constants.js";
-import { hasDataFields } from "./object-info.js";
+import { hasDataFields, usesFreeObjectMethods } from "./object-info.js";
 
 // Value data-types that can live directly inside an object fields struct (every
 // DATA_TYPE whose C type is not the void reference): a scalar, or a `string`
@@ -284,9 +284,10 @@ export const assertClosuresAreHandles = (
 // Per-type runtime info for types DECLARED by THIS module that another compile
 // (the project consuming this as a library) cannot re-derive from a static scan:
 // whether the type was lowered to a shared `Object<T>` handle and, if so, whether
-// its methods are FREE functions (`method(obj, args)`) or function-pointer
-// MEMBERS (`obj->method(args)`, a callback record). Exported so the library
-// wrapper can carry it across the library/project boundary.
+// its methods are FREE functions (`method(obj, args)`, only a stateful closure)
+// or function-pointer MEMBERS (`obj->method(args)`, a callback record or a
+// signature-only type). Exported so the library wrapper can carry it across the
+// library/project boundary.
 export const buildObjectTypeInfo = (
 	userTypeNames,
 	objectTypes,
@@ -300,7 +301,7 @@ export const buildObjectTypeInfo = (
 		}
 		objectTypeInfo.set(name, {
 			isHandle: true,
-			usesFreeObjectMethods: hasDataFields(info),
+			usesFreeObjectMethods: usesFreeObjectMethods(info),
 		});
 	}
 	return objectTypeInfo;

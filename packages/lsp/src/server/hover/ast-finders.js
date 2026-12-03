@@ -320,64 +320,6 @@ export const findObjectPropertyKeyAt = (node, line, column) => {
 	return null;
 };
 
-// `this` inside a method of an annotated type (or of an annotated object
-// literal) resolves to that self type. The nearest enclosing declaration wins,
-// so nested methods keep their own type.
-const findSelfTypeInNode = (
-	node,
-	line,
-	column,
-	objectTypes,
-	currentSelfType,
-) => {
-	if (
-		!node ||
-		typeof node !== "object" ||
-		!isInLocation(line, column, node.loc)
-	) {
-		return currentSelfType;
-	}
-
-	let selfType = currentSelfType;
-	if (node.type === AST_NODE.typeDeclaration && objectTypes?.[node.name]) {
-		selfType = node.name;
-	}
-	if (node.type === AST_NODE.variableDeclaration) {
-		const declarator = node.declarations?.[0];
-		const annotation = declarator?.id?.typeAnnotation?.type;
-
-		if (
-			annotation &&
-			objectTypes?.[annotation] &&
-			declarator?.init?.type === AST_NODE.objectLiteral
-		) {
-			selfType = annotation;
-		}
-	}
-
-	for (const [key, value] of Object.entries(node)) {
-		if (key === "loc") {
-			continue;
-		}
-		const children = Array.isArray(value) ? value : [value];
-
-		for (const child of children) {
-			selfType = findSelfTypeInNode(child, line, column, objectTypes, selfType);
-		}
-	}
-
-	return selfType;
-};
-
-export const findEnclosingSelfType = (
-	syntaxTree,
-	line,
-	column,
-	objectTypes,
-) => {
-	return findSelfTypeInNode(syntaxTree, line, column, objectTypes, null);
-};
-
 export const findTypeMemberAt = (syntaxTree, line, column) => {
 	for (const statement of syntaxTree.body) {
 		if (statement.type !== AST_NODE.typeDeclaration) {

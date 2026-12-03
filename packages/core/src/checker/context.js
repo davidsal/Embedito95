@@ -7,7 +7,7 @@ import {
 } from "./comparisons.js";
 import { resolveExpressionType } from "./expressions.js";
 import { createNarrowedTypeResolver } from "./narrowing.js";
-import { checkMethodOnlyObjectLiteral } from "./object-method-validation.js";
+import { checkInlineFunctionFieldCapture } from "./object-method-validation.js";
 import { validateObjectAssignment } from "./object-validation.js";
 import { checkTernaryAgainstParam, checkTernaryExpression } from "./ternary.js";
 import {
@@ -152,7 +152,7 @@ export const buildCheckContext = ({
 					localNames,
 					allowNullObjectDefaults,
 				),
-				...checkMethodOnlyObjectLiteral(
+				...checkInlineFunctionFieldCapture(
 					rhsNode,
 					targetType,
 					objectTypes,

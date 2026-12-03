@@ -291,6 +291,7 @@ const resolveLogicalExpressionType = (
 	wordType,
 	resolveElementType,
 	widenToWord,
+	resolveImportedFunction,
 ) => {
 	const operands = flattenLogicalChain(node, node.operator);
 	const types = operands.map((operand) =>
@@ -305,6 +306,7 @@ const resolveLogicalExpressionType = (
 			wordType,
 			resolveElementType,
 			widenToWord,
+			resolveImportedFunction,
 		),
 	);
 	return resolveLogicalResultType(types, node.operator, wordSize);
@@ -320,6 +322,7 @@ const makeExpressionResolveContext = (
 	wordType,
 	resolveElementType,
 	widenToWord,
+	resolveImportedFunction,
 ) => {
 	return {
 		resolveNameType,
@@ -331,6 +334,7 @@ const makeExpressionResolveContext = (
 		wordType,
 		resolveElementType,
 		widenToWord,
+		resolveImportedFunction,
 	};
 };
 
@@ -346,6 +350,7 @@ const resolveExpressionChild = (child, context) => {
 		context.wordType,
 		context.resolveElementType,
 		context.widenToWord,
+		context.resolveImportedFunction,
 	);
 };
 
@@ -360,6 +365,7 @@ export const resolveExpressionType = (
 	wordType = null,
 	resolveElementType = null,
 	widenToWord = true,
+	resolveImportedFunction = null,
 ) => {
 	const context = makeExpressionResolveContext(
 		resolveNameType,
@@ -371,6 +377,7 @@ export const resolveExpressionType = (
 		wordType,
 		resolveElementType,
 		widenToWord,
+		resolveImportedFunction,
 	);
 
 	if (!node || typeof node !== "object") {
@@ -433,6 +440,7 @@ export const resolveExpressionType = (
 			wordType,
 			resolveElementType,
 			widenToWord,
+			resolveImportedFunction,
 		);
 		return encodeObjectShape(fields);
 	}
@@ -487,6 +495,7 @@ export const resolveExpressionType = (
 				wordType,
 				resolveElementType,
 				widenToWord,
+				resolveImportedFunction,
 			);
 		}
 		const leftType = resolveExpressionChild(node.left, context);

@@ -3,6 +3,8 @@ import { ERROR_CODE } from "./constants.js";
 const DIAG_MESSAGES = {
 	[ERROR_CODE.unexpectedToken]: "Expected {expected} but found {found}",
 	[ERROR_CODE.unexpectedEof]: "Unexpected end of file",
+	[ERROR_CODE.typeMemberBodyNotSupported]:
+		"A 'type' only declares fields and function signatures ('name: (args) => ReturnType'); move the logic into a free function or a closure factory.",
 	[ERROR_CODE.unsupportedType]: "Type {type} is not supported by this platform",
 	[ERROR_CODE.reservedName]: "{name} is a reserved function name",
 	[ERROR_CODE.unexpectedExpression]: "Unexpected expression '{name}'",
@@ -32,7 +34,11 @@ const DIAG_MESSAGES = {
 		"Argument '{name}' does not accept {value}; allowed values: {allowed}.",
 	[ERROR_CODE.argumentTypeMismatch]:
 		"Argument '{name}' expects type '{expected}' but {formattedValue} is '{actual}'",
+	[ERROR_CODE.shorthandPropertyNotSupported]:
+		"Object property shorthand '{name}' is not supported; write '{name}: {name}' instead.",
 	[ERROR_CODE.undefinedReference]: "'{name}' is not defined",
+	[ERROR_CODE.thisNotSupported]:
+		"'this' is not supported: use a closure factory for mutable private state, or a free function that receives the object as a parameter for public data.",
 	[ERROR_CODE.unusedImport]: "Unused import '{name}'",
 	[ERROR_CODE.preferConst]:
 		"'{name}' is declared with 'let' but is never reassigned. Prefer 'const'.",
@@ -130,6 +136,8 @@ const DIAG_MESSAGES = {
 		"Cannot reassign '{name}': it is declared with 'const'.",
 	[ERROR_CODE.methodAssignment]:
 		"Cannot assign to '{name}': it is a method, and methods are not values that can be reassigned.",
+	[ERROR_CODE.functionFieldSignatureMismatch]:
+		"Function field '{name}' does not match the expected signature '{expected}' (found '{actual}'): {detail}.",
 	[ERROR_CODE.incompatibleReturnTypes]:
 		"Function '{name}' has incompatible return types.",
 	[ERROR_CODE.returnTypeMismatch]:
@@ -147,7 +155,7 @@ const DIAG_MESSAGES = {
 	[ERROR_CODE.objectTypeMismatch]:
 		"Object literal does not match type '{type}': '{detail}'.",
 	[ERROR_CODE.methodOnlyObjectLiteral]:
-		"Type '{type}' has methods but no data fields, so an inline method for '{method}' must be a plain function that does not capture local state. Reference a named function, drop the captured state, or build the object with a factory.",
+		"Inline function for '{method}' of type '{type}' cannot capture local state: a type stores its methods as plain function pointers. Reference a named function, drop the captured state, or build the object with a closure factory.",
 	[ERROR_CODE.capturedFieldAccess]:
 		"Field '{field}' of type '{type}' is captured by the closure, so it is private and cannot be accessed from outside.",
 	[ERROR_CODE.callbackCapturesLocalState]:
@@ -160,6 +168,12 @@ const DIAG_MESSAGES = {
 		"Switch on enum '{type}' is not exhaustive: missing {members}. Cover all cases or add a 'default'.",
 	[ERROR_CODE.unsupportedLocalClosure]:
 		"Local closure '{name}' is not supported here. Declare it at module level or return it directly as a property of a closure factory.",
+	[ERROR_CODE.anonymousObjectFunctionCapture]:
+		"Function '{property}' in an anonymous object cannot capture local state. Pass the value as a parameter, or use a closure factory with a declared type.",
+	[ERROR_CODE.anonymousObjectFunctionSelfReference]:
+		"Function '{property}' in an anonymous object cannot reference '{name}': an anonymous object has no self-state. Pass the value as a parameter.",
+	[ERROR_CODE.anonymousObjectFunctionReturnTypeRequired]:
+		"Cannot infer the return type of function '{property}' in an anonymous object. Annotate its return type.",
 	[ERROR_CODE.unsupportedNestedClosureProperty]:
 		"Closure '{name}' is nested inside property '{property}'; a closure returned by a factory must be a direct property of the returned object.",
 	[ERROR_CODE.unsupportedClosureFactoryStatement]:

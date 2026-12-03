@@ -345,17 +345,16 @@ const checkSelfMemberInterpolation = () => {
 
 const checkSelfOnlyInterpolation = () => {
 	const errors = checkSourceBody(SELF_ONLY_SOURCE);
-	const diagnostic = findUnconvertible(errors);
 	return [
 		expectEqual(
-			"interpolating bare this (an object) still reports unconvertibleTemplateExpression",
-			hasErrorCode(errors, ERROR_CODE.unconvertibleTemplateExpression),
+			"interpolating bare this reports thisNotSupported",
+			hasErrorCode(errors, ERROR_CODE.thisNotSupported),
 			true,
 		),
 		expectEqual(
-			"the bare this interpolation stays unresolved",
-			diagnostic?.params?.type,
-			"unknown",
+			"the bare this interpolation does not also report unconvertibleTemplateExpression",
+			hasErrorCode(errors, ERROR_CODE.unconvertibleTemplateExpression),
+			false,
 		),
 	];
 };
@@ -375,9 +374,14 @@ const checkSelfNestedObjectInterpolation = () => {
 	const errors = checkSourceBody(SELF_NESTED_OBJECT_SOURCE);
 	return [
 		expectEqual(
-			"interpolating a nested this.<field> object still reports unconvertibleTemplateExpression",
-			hasErrorCode(errors, ERROR_CODE.unconvertibleTemplateExpression),
+			"interpolating a nested this.<field> object reports thisNotSupported",
+			hasErrorCode(errors, ERROR_CODE.thisNotSupported),
 			true,
+		),
+		expectEqual(
+			"the nested this.<field> interpolation does not also report unconvertibleTemplateExpression",
+			hasErrorCode(errors, ERROR_CODE.unconvertibleTemplateExpression),
+			false,
 		),
 	];
 };

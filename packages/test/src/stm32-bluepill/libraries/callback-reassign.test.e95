@@ -14,6 +14,11 @@ const second = (value: i16) => {
     serial.sendLine(value + 2)
 }
 
+// Module-level function-field records are mutable values too: a later
+// `moduleHandlers.callback = ...` must not write through a `const` struct.
+const moduleHandlers = { callback: first }
+const moduleSecondHandlers = { callback: second }
+
 const setup = () => {
     serial.initialize(9600)
 }
@@ -32,6 +37,17 @@ const main = () => {
     const alias = handler
     handler.onEvent = first
     alias.onEvent(20)
+
+    // An anonymous function-field record is a mutable value: copying the slot
+    // through parentheses must both type-check and be writable in the C++.
+    const firstHandlers = { callback: first }
+    const secondHandlers = { callback: second }
+    firstHandlers.callback = (secondHandlers.callback)
+    firstHandlers.callback(30)
+
+    // The same copy at module scope hits the global-constant renderer.
+    moduleHandlers.callback = (moduleSecondHandlers.callback)
+    moduleHandlers.callback(40)
 }
 
 main()

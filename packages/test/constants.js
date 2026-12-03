@@ -222,6 +222,8 @@ export const ENTRY_POINT_UNIT_CHECKS_GROUP = "entry-point";
 export const FUNCTION_TYPE_PARSER_UNIT_CHECKS_GROUP = "function-type-parser";
 export const CLI_PROJECT_UNIT_CHECKS_GROUP = "cli-project";
 export const MONITOR_STATE_UNIT_CHECKS_GROUP = "monitor-state";
+export const ANONYMOUS_FUNCTION_HOIST_UNIT_CHECKS_GROUP =
+	"anonymous-function-hoist";
 export const TOOLING_UNIT_CHECKS_GROUP = "tooling";
 export const CYCLES_FLAG_UNIT_CHECKS_GROUP = "cycles-flag";
 export const CONFIG_INCLUDE_UNIT_CHECKS_GROUP = "config-include";
@@ -231,6 +233,9 @@ export const CODEGEN_HERMETIC_TEMP_DIRECTORY_PREFIX =
 export const DOC_GENERATOR_UNIT_CHECKS_GROUP = "doc-generator";
 export const CORE_SURFACE_UNIT_CHECKS_GROUP = "core-surface";
 export const CLOSURE_FACTORY_UNIT_CHECKS_GROUP = "closure-factory";
+export const CODEGEN_LIBRARY_PROTOTYPE_UNIT_CHECKS_GROUP =
+	"codegen-library-prototype";
+export const SHADOWING_CODEGEN_UNIT_CHECKS_GROUP = "shadowing-codegen";
 export const REGISTRY_DOC_COMMENT_UNIT_CHECKS_GROUP = "registry-doc-comments";
 export const REGISTRY_ENUM_RESOLUTION_UNIT_CHECKS_GROUP =
 	"registry-enum-resolution";

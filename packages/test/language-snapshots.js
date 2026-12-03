@@ -1,8 +1,10 @@
+import { listAnonymousObjectFunctionSnapshots } from "./src/language/generate-anonymous-object-functions.mjs";
 import { listArbitraryUnionSnapshots } from "./src/language/generate-arbitrary-unions.mjs";
 import { listAsyncUsageSnapshots } from "./src/language/generate-async-usage.mjs";
 import { listCapturedFieldAccessSnapshots } from "./src/language/generate-captured-field-access.mjs";
 import { listConsoleLibrarySnapshots } from "./src/language/generate-console-library.mjs";
 import { listEepromLibrarySnapshots } from "./src/language/generate-eeprom-library.mjs";
+import { listFunctionFieldAssignmentSnapshots } from "./src/language/generate-function-field-assignment.mjs";
 import { listFunctionReturnTypeSnapshots } from "./src/language/generate-function-return-types.mjs";
 import { listGpioLibrarySnapshots } from "./src/language/generate-gpio-library.mjs";
 import { listI2CLibrarySnapshots } from "./src/language/generate-i2c-library.mjs";
@@ -27,7 +29,9 @@ import { listStrictEqualitySnapshots } from "./src/language/generate-strict-equa
 import { listStringMethodsSnapshots } from "./src/language/generate-string-methods.mjs";
 import { listStringMutationSnapshots } from "./src/language/generate-string-mutation.mjs";
 import { listSwitchExhaustivenessSnapshots } from "./src/language/generate-switch-exhaustiveness.mjs";
+import { listThisUsageSnapshots } from "./src/language/generate-this-usage.mjs";
 import { listTimerLibrarySnapshots } from "./src/language/generate-timer-library.mjs";
+import { listTypeMemberBodySnapshots } from "./src/language/generate-type-member-body.mjs";
 import { listTypeTableSnapshots } from "./src/language/generate-type-table.mjs";
 import { listUnusedDeclarationSnapshots } from "./src/language/generate-unused-declarations.mjs";
 import { listVariableScopingSnapshots } from "./src/language/generate-variable-scoping.mjs";
@@ -35,8 +39,11 @@ import { listVariableScopingSnapshots } from "./src/language/generate-variable-s
 export const listLanguageSnapshots = () => {
 	return [
 		...listTypeTableSnapshots(),
+		...listTypeMemberBodySnapshots(),
+		...listAnonymousObjectFunctionSnapshots(),
 		...listArbitraryUnionSnapshots(),
 		...listFunctionReturnTypeSnapshots(),
+		...listFunctionFieldAssignmentSnapshots(),
 		...listGpioLibrarySnapshots(),
 		...listI2CLibrarySnapshots(),
 		...listInterruptLibrarySnapshots(),
@@ -66,6 +73,7 @@ export const listLanguageSnapshots = () => {
 		...listVariableScopingSnapshots(),
 		...listUnusedDeclarationSnapshots(),
 		...listStrictEqualitySnapshots(),
+		...listThisUsageSnapshots(),
 		...listAsyncUsageSnapshots(),
 	];
 };

@@ -9,7 +9,16 @@ struct Handler {
 	void (*onEvent)(i16);
 };
 
+struct _mainReturn {
+	void (*callback)(i16);
+};
+
+void first(i16 value);
+void second(i16 value);
+
 core_serial::SerialPort serial = core_serial::getSerial(core_serial::Serial::SERIAL_1);
+_mainReturn moduleHandlers = { first };
+_mainReturn moduleSecondHandlers = { second };
 
 void first(i16 value) {
 	serial.sendLine(((i32)(value) + (i32)(1)));
@@ -32,4 +41,10 @@ int main() {
 	core_object::Object<Handler> alias = handler;
 	handler->onEvent = first;
 	alias->onEvent(20);
+	_mainReturn firstHandlers = { first };
+	_mainReturn secondHandlers = { second };
+	firstHandlers.callback = (secondHandlers.callback);
+	firstHandlers.callback(30);
+	moduleHandlers.callback = (moduleSecondHandlers.callback);
+	moduleHandlers.callback(40);
 }

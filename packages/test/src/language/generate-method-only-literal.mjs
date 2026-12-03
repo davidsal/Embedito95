@@ -69,7 +69,7 @@ const buildReport = () => {
 		},
 		{
 			description:
-				"type WITH a field plus an inline method literal -> ok (shared handle)",
+				"type WITH fields plus a CAPTURELESS inline function -> ok (function-pointer member)",
 			body: [
 				"type Point = {",
 				"    x: i16",
@@ -78,7 +78,24 @@ const buildReport = () => {
 				"}",
 				"const setup = () => {}",
 				"const main = () => {",
-				"    const point: Point = { x: 1, y: 2, sum: () => { return this.x + this.y } }",
+				"    const point: Point = { x: 1, y: 2, sum: (): i16 => { return 7 } }",
+				"}",
+				"main()",
+			],
+		},
+		{
+			description:
+				"type WITH fields plus a CAPTURING inline function -> methodOnlyObjectLiteral error",
+			body: [
+				"type Point = {",
+				"    x: i16",
+				"    y: i16",
+				"    sum: () => i16",
+				"}",
+				"const setup = () => {}",
+				"const main = () => {",
+				"    const offset: i16 = 3",
+				"    const point: Point = { x: 1, y: 2, sum: (): i16 => { return offset } }",
 				"}",
 				"main()",
 			],
@@ -103,12 +120,13 @@ const buildReport = () => {
 	];
 
 	const header = [
-		"// A method-only type (methods, no data fields) is a callback record: its",
-		"// value struct holds function POINTERS. An inline method is allowed when it",
-		"// captures no enclosing state (it lowers to a captureless function); a method",
-		"// that captures a local would need a closure and must emit",
-		"// error.methodOnlyObjectLiteral. Referencing a named function, adding a data",
-		"// field, or building the object with a factory must not error.",
+		"// A named type stores its methods as function POINTERS: a callback record",
+		"// (methods, no data fields), a plain signature-only type, or one that also",
+		"// declares data fields. An inline method is allowed when it captures no",
+		"// enclosing state (it lowers to a captureless function); a method that",
+		"// captures a local needs a closure factory and must emit",
+		"// error.methodOnlyObjectLiteral. Referencing a named function or building the",
+		"// object with a factory must not error.",
 		"",
 	];
 

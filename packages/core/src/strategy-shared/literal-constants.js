@@ -1,5 +1,6 @@
 import {
 	collectFunctionDeclarations,
+	decodeFunctionType,
 	inferLiteralType,
 	isNullableType,
 	isObjectShapeType,
@@ -16,6 +17,7 @@ import {
 import { optionalName, resolveLiteralCType } from "./c-types.js";
 import { renderExpression } from "./expression.js";
 import { formatFloat32Value, formatFloat64Literal } from "./float-format.js";
+import { renderDecodedFunctionPointer } from "./function-pointer.js";
 import { renderTypedObjectLiteral } from "./object-literal-render.js";
 import {
 	renderOptionalNull,
@@ -195,6 +197,13 @@ export const renderLiteralConstant = (
 		return renderLetConstant(constant, wordCType, renderContext);
 	}
 
+	// A function alias (`const h = someFunction`) is a function pointer, not the
+	// word type: emit `ret (*h)(params) = someFunction;`.
+	const functionType = decodeFunctionType(constant.type);
+	if (functionType && renderContext) {
+		return `${renderDecodedFunctionPointer(constant.name, functionType, renderContext.toCType)} = ${constant.raw};`;
+	}
+
 	// A data-object constant of a handle type (numeric-only, so no flash-string
 	// `F("...")` which is illegal at global scope on AVR) must be a shared handle
 	// at file scope. A braced init (`{ 0, 0 }`) is the value struct and must be
@@ -211,6 +220,18 @@ export const renderLiteralConstant = (
 		// so the binding must NOT be `const`; `const` in the source only prevents
 		// reassigning the handle, which codegen never does.
 		return `${handleType} ${constant.name} = ${init};`;
+	}
+
+	if (isObjectShapeType(constant.type)) {
+		// A non-handle anonymous shape (e.g. it only holds function pointers) is
+		// a plain value struct, so it keeps its synthesized struct name instead of
+		// falling back to the word type. Its function-pointer members are
+		// reassignable, so the binding must NOT be `const` or a later
+		// `record.callback = other` would be invalid C++.
+		const structName = renderContext?.toCType(constant.type);
+		if (structName) {
+			return `${structName} ${constant.name} = ${constant.raw};`;
+		}
 	}
 
 	const constantCType =

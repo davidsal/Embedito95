@@ -12,6 +12,21 @@ export const renderFunctionPointer = (name, functionType, toCType) => {
 	return `${returnCType} (*${name})(${parameterTypes})`;
 };
 
+// A decoded `fn(ret)(params)` type (`decodeFunctionType`) lowered to the same
+// C function-pointer syntax.
+export const renderDecodedFunctionPointer = (name, functionType, toCType) => {
+	return renderFunctionPointer(
+		name,
+		{
+			returnType: functionType.returnType,
+			params: (functionType.parameterTypes ?? []).map((type) => {
+				return { type };
+			}),
+		},
+		toCType,
+	);
+};
+
 export const renderParameterDeclaration = (
 	param,
 	toCType,

@@ -8,6 +8,7 @@ import {
 import { inferArrayElementType } from "./arrays.js";
 import {
 	inferObjectFields,
+	resolveFunctionReferenceType,
 	resolveSelfFieldForType,
 } from "./expression-objects.js";
 import { resolveExpressionType } from "./expressions.js";
@@ -32,6 +33,7 @@ const resolveElementExpressionType = (context, element) => {
 		context.wordType,
 		context.resolveElementType,
 		context.isLet,
+		context.resolveImportedFunction,
 	);
 };
 
@@ -44,6 +46,7 @@ export const resolveInitializerType = (
 	resolveCallType,
 	wordSize,
 	objectTypes,
+	resolveImportedFunction = null,
 ) => {
 	if (!initializer) {
 		return isLet ? wordType : null;
@@ -84,6 +87,24 @@ export const resolveInitializerType = (
 	if (initializer.type === AST_NODE.templateLiteral) {
 		return DATA_TYPE.string;
 	}
+	// An identifier that names a function (an arrow, an imported function or an
+	// alias chain) binds a function value, so the variable itself is a function
+	// pointer rather than the word type.
+	if (initializer.type === AST_NODE.identifier) {
+		const functionType = resolveFunctionReferenceType(
+			ast,
+			initializer.name,
+			resolveNameType,
+			resolveCallType,
+			wordSize,
+			objectTypes,
+			resolveImportedFunction,
+			initializer.loc,
+		);
+		if (functionType) {
+			return functionType;
+		}
+	}
 	const elementContext = {
 		resolveNameType,
 		resolveCallType,
@@ -93,6 +114,7 @@ export const resolveInitializerType = (
 		wordType,
 		isLet,
 		resolveElementType: null,
+		resolveImportedFunction,
 	};
 	elementContext.resolveElementType = resolveElementExpressionType.bind(
 		null,
@@ -120,6 +142,7 @@ export const resolveInitializerType = (
 			wordType,
 			elementContext.resolveElementType,
 			isLet,
+			resolveImportedFunction,
 		);
 		return encodeObjectShape(fields);
 	}
@@ -133,6 +156,7 @@ export const resolveInitializerType = (
 			resolveCallType,
 			wordSize,
 			objectTypes,
+			resolveImportedFunction,
 		);
 	}
 	if (initializer.type === AST_NODE.literal) {
@@ -163,6 +187,11 @@ export const resolveInitializerType = (
 		resolveCallType,
 		wordSize,
 		objectTypes,
+		null,
+		null,
+		null,
+		true,
+		resolveImportedFunction,
 	);
 
 	if (expressionType) {

@@ -1,7 +1,9 @@
 import {
+	decodeFunctionType,
 	getNonNullableType,
 	isNullableType,
 	isNullLiteralNode,
+	isObjectShapeType,
 } from "../checker/index.js";
 import { AST_NODE, DATA_TYPE } from "../constants.js";
 import { isFloatType } from "./c-types.js";
@@ -14,6 +16,7 @@ import {
 } from "./declaration-render.js";
 import { renderExpression } from "./expression.js";
 import { renderParameterDeclaration } from "./function-pointer.js";
+import { renderTypedObjectLiteral } from "./object-literal-render.js";
 import {
 	renderOptionalNull,
 	renderOptionalWrap,
@@ -116,6 +119,21 @@ const resolveReturnFloatContext = (returnType) => {
 	return isFloatType(nonNullType) ? nonNullType : null;
 };
 
+const renderReturnedAnonymousObject = (
+	argument,
+	returnType,
+	context,
+	lines,
+) => {
+	if (
+		argument?.type !== AST_NODE.objectLiteral ||
+		!isObjectShapeType(returnType)
+	) {
+		return null;
+	}
+	return renderTypedObjectLiteral(argument, returnType, context, lines);
+};
+
 const renderReturnStatement = (node, context, lines) => {
 	const savedFloatContext = context.floatContext;
 	context.floatContext = resolveReturnFloatContext(context.functionReturnType);
@@ -150,13 +168,15 @@ const renderReturnStatementBody = (node, context, lines) => {
 			makeThisMethodResolver(context),
 			context.objectTypes,
 		);
-		const rendered = renderGroupedExpression(argument, context, lines);
+		const nonNullType = getNonNullableType(returnType);
+		const rendered =
+			renderReturnedAnonymousObject(argument, nonNullType, context, lines) ??
+			renderGroupedExpression(argument, context, lines);
 		if (isNullableType(argumentType)) {
 			lines.push(`return ${rendered};`);
 			return;
 		}
 		const entry = resolveOptionalEntry(returnType, context);
-		const nonNullType = getNonNullableType(returnType);
 		const renderedValue =
 			entry.isHandle && argument?.type === AST_NODE.objectLiteral
 				? `${context.toCType(nonNullType)}(${context.objectStorageCType(nonNullType)}${rendered})`
@@ -166,7 +186,9 @@ const renderReturnStatementBody = (node, context, lines) => {
 		);
 		return;
 	}
-	const rendered = renderGroupedExpression(argument, context, lines);
+	const rendered =
+		renderReturnedAnonymousObject(argument, returnType, context, lines) ??
+		renderGroupedExpression(argument, context, lines);
 	if (
 		argument?.type === AST_NODE.objectLiteral &&
 		context.isObjectHandle?.(returnType)
@@ -231,17 +253,14 @@ export const renderFunctionBody = (functionExpression, context) => {
 	return lines;
 };
 
-// Renders an inline callback-record method (`{ onEvent: (value) => {...} }`) as a
-// CAPTURELESS C++ lambda: it converts implicitly to the slot's function-pointer
-// type, so the struct shape is unchanged. The return type comes from the arrow
-// when annotated, otherwise from the declared method signature. The explicit
-// `-> ret` is required because C++ would otherwise deduce the PROMOTED type of
-// the return expression (e.g. `i16 + i16` -> `int`) and the lambda would not
-// convert to the expected `ret (*)(...)` slot.
-export const renderFunctionExpression = (
+// The parameters and return type of an inline function expression. The return
+// type comes from the arrow when annotated, otherwise from the declared method
+// signature; an explicit return type is required because C++ would otherwise
+// deduce the PROMOTED type of the return expression (e.g. `i16 + i16` -> `int`).
+const resolveInlineFunctionSignature = (
 	functionExpression,
 	context,
-	methodDefinition = null,
+	methodDefinition,
 ) => {
 	const params = (functionExpression.params ?? [])
 		.map((param) => {
@@ -251,12 +270,69 @@ export const renderFunctionExpression = (
 	const returnType =
 		functionExpression.returnType?.name ??
 		methodDefinition?.returnType ??
+		decodeFunctionType(methodDefinition?.type)?.returnType ??
 		DATA_TYPE.void;
+	return { params, returnType };
+};
+
+const renderInlineFunctionBody = (functionExpression, context, returnType) => {
 	const savedReturnType = context.functionReturnType;
 	context.functionReturnType = returnType;
 	const body = renderFunctionBody(functionExpression, context)
 		.map((line) => (line ? `\t${line}` : ""))
 		.join("\n");
 	context.functionReturnType = savedReturnType;
+	return body;
+};
+
+// Renders an inline callback-record method (`{ onEvent: (value) => {...} }`) as a
+// CAPTURELESS C++ lambda: it converts implicitly to the slot's function-pointer
+// type, so the struct shape is unchanged.
+export const renderFunctionExpression = (
+	functionExpression,
+	context,
+	methodDefinition = null,
+) => {
+	const { params, returnType } = resolveInlineFunctionSignature(
+		functionExpression,
+		context,
+		methodDefinition,
+	);
+	const body = renderInlineFunctionBody(
+		functionExpression,
+		context,
+		returnType,
+	);
 	return `[](${params}) -> ${context.toCType(returnType)} {\n${body}\n}`;
+};
+
+// Hoists an inline function of an ANONYMOUS object literal to a named file-scope
+// function and returns its name, so the aggregate stores a plain function
+// pointer instead of a lambda. avr-gcc 7.3 (`-flto -Os`) hits an internal
+// compiler error on a lambda returning a non-trivial type inside an aggregate;
+// a named function avoids it and is equally valid C++11. The name is stable per
+// node so rendering the same literal twice reuses the same hoisted function.
+export const renderHoistedFunctionExpression = (
+	functionExpression,
+	context,
+	methodDefinition = null,
+) => {
+	const existingName = context.getHoistedFunctionName?.(functionExpression);
+	if (existingName) {
+		return existingName;
+	}
+	const name = context.createHoistedFunctionName();
+	const { params, returnType } = resolveInlineFunctionSignature(
+		functionExpression,
+		context,
+		methodDefinition,
+	);
+	const body = renderInlineFunctionBody(
+		functionExpression,
+		context,
+		returnType,
+	);
+	const definition = `${context.toCType(returnType)} ${name}(${params}) {\n${body}\n}`;
+	context.registerHoistedFunction(functionExpression, name, definition);
+	return name;
 };

@@ -8,7 +8,7 @@ import {
 import { AST_NODE } from "../constants.js";
 import { optionalName } from "./c-types.js";
 import { renderExpression } from "./expression.js";
-import { hasDataFields } from "./object-info.js";
+import { hasFunctionPointerMethods } from "./object-info.js";
 import {
 	renderOptionalNull,
 	renderOptionalZero,
@@ -25,23 +25,18 @@ const getObjectStorageFields = (context, type) => {
 	);
 };
 
-// Storage members in the order the struct declares them. A named non-handle
-// object may also carry function-pointer members (declared with method syntax,
-// emitted as `ret (*name)(...)`), so they take part in literal initialization
-// too (e.g. `_AsyncHandlers`). A HANDLE type with data fields stores only its
-// fields: its methods are free functions over `Object<T>` and never live in the
-// struct. A CALLBACK RECORD handle (0 fields, >=1 method) is the exception: its
-// methods ARE function-pointer members, so they are initialized from the literal.
+// Storage members in the order the struct declares them. A named type stores
+// function-pointer members for its declared methods unless it is a stateful
+// closure (whose methods are free functions over `Object<T> &self`). A HANDLE
+// type with data fields stores its data fields plus those function-pointer
+// slots; a callback record stores only the slots. A stateful closure handle
+// stores only its captured fields.
 const getObjectStorageMembers = (context, type) => {
 	const info = context.objectTypes?.[type];
 	if (info) {
 		const fields = info.fields ?? {};
-		if (context.isObjectHandle?.(type)) {
-			return hasDataFields(info)
-				? fields
-				: { ...fields, ...(info.methods ?? {}) };
-		}
-		return { ...fields, ...(info.methods ?? {}) };
+		const methods = hasFunctionPointerMethods(info) ? (info.methods ?? {}) : {};
+		return { ...fields, ...methods };
 	}
 	return isObjectShapeType(type) ? (decodeObjectShape(type) ?? {}) : {};
 };
@@ -118,9 +113,22 @@ export const renderTypedObjectLiteral = (node, typeName, context, lines) => {
 	const providedValues = {};
 	for (const property of node.properties ?? []) {
 		if (property.value?.type === AST_NODE.functionExpression) {
-			// A callback-record method member: the inline arrow becomes a plain
-			// function (captureless lambda) stored in the function-pointer slot.
-			if (fields[property.key] && context.renderFunctionExpression) {
+			// An inline function of an ANONYMOUS shape is hoisted to a named
+			// file-scope function and the slot stores its pointer: a lambda inside
+			// the aggregate ICEs avr-gcc 7.3 (`-flto -Os`) when it returns a
+			// non-trivial type. A named type / callback record keeps the captureless
+			// lambda, which converts to its function-pointer slot.
+			if (
+				fields[property.key] &&
+				isObjectShapeType(typeName) &&
+				context.renderHoistedFunctionExpression
+			) {
+				providedValues[property.key] = context.renderHoistedFunctionExpression(
+					property.value,
+					context,
+					fields[property.key],
+				);
+			} else if (fields[property.key] && context.renderFunctionExpression) {
 				providedValues[property.key] = context.renderFunctionExpression(
 					property.value,
 					context,

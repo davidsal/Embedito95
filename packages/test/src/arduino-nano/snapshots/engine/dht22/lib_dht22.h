@@ -27,11 +27,6 @@ struct _readSensorReturn {
 	f32 temperature;
 };
 
-const u32 READ_INTERVAL_MICROS = 2000000;
-const u32 READ_TIMEOUT_MICROS = 10000;
-const u16 BYTE_SCALE = 256;
-const f32 TENTH_DIVISOR = 10;
-
 nullable<f32> getTemperature(core_object::Object<Dht22Sensor> &self);
 nullable<f32> getHumidity(core_object::Object<Dht22Sensor> &self);
 nullable<f32> getReading(core_object::Object<Dht22Sensor> &self, Type type);
@@ -39,6 +34,11 @@ core_object::Object<Dht22Sensor> getSensor(core_gpio::Pin pin);
 boolean waitForLevelChange(core_gpio::Pin pin, core_gpio::DigitalLevel level);
 nullable<u8> readByte(core_gpio::Pin pin);
 nullable<core_object::Object<_readSensorReturn>> readSensor(core_gpio::Pin pin);
+
+const u32 READ_INTERVAL_MICROS = 2000000;
+const u32 READ_TIMEOUT_MICROS = 10000;
+const u16 BYTE_SCALE = 256;
+const f32 TENTH_DIVISOR = 10;
 
 }
 

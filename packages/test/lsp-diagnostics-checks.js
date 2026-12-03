@@ -24,7 +24,10 @@ import {
 import { ASYNC_TASK_DECLARATION } from "./async-task-type-parser-checks.js";
 import { SNAPSHOT_STATUS } from "./constants.js";
 import { expectEqual } from "./reporting.js";
-import { CORE_LIBRARY_DIRECTORY } from "./src/language/language-snapshot-harness.mjs";
+import {
+	CORE_LIBRARY_DIRECTORY,
+	createLibraries,
+} from "./src/language/language-snapshot-harness.mjs";
 
 const LSP_SEVERITY = {
 	error: 1,
@@ -101,6 +104,63 @@ const CALL_TARGET_SOURCE = [
 	"    setup()",
 	"    const n = 1",
 	"    const m = n()",
+	"}",
+	"main()",
+].join("\n");
+const SHADOW_LIBRARY_PACKAGE = "@embedito95/fake-clock";
+const SHADOW_LIBRARIES = createLibraries({
+	knownLibraries: new Set([SHADOW_LIBRARY_PACKAGE]),
+	libraryExports: { [SHADOW_LIBRARY_PACKAGE]: new Set(["millis"]) },
+	libraryFunctions: {
+		[SHADOW_LIBRARY_PACKAGE]: {
+			millis: { params: [], returnType: "u32" },
+		},
+	},
+});
+const SHADOWED_PARAMETER_CALL_SOURCE = [
+	`import { millis } from '${SHADOW_LIBRARY_PACKAGE}'`,
+	"const shadowWithParameter = (millis: i16) => {",
+	"    millis(1)",
+	"}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    shadowWithParameter(1)",
+	"}",
+	"main()",
+].join("\n");
+const REPEATED_FUNCTION_NAME_PARAMETER_SOURCE = [
+	"const f = (f: i16) => {",
+	"    return f",
+	"}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    f(1)",
+	"}",
+	"main()",
+].join("\n");
+const BLOCK_SHADOW_SOURCE = [
+	`import { millis } from '${SHADOW_LIBRARY_PACKAGE}'`,
+	"const addOne = (value: u32): u32 => { return value }",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    if (millis() > 0) {",
+	"        const millis: u32 = 3",
+	"        addOne(millis)",
+	"    }",
+	"}",
+	"main()",
+].join("\n");
+const IMPORTED_REFERENCE_FIELD_SOURCE = [
+	`import { millis } from '${SHADOW_LIBRARY_PACKAGE}'`,
+	"const addOne = (value: u32): u32 => { return value }",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const reader = { read: millis }",
+	"    addOne(reader.read())",
 	"}",
 	"main()",
 ].join("\n");
@@ -266,6 +326,330 @@ const EXPECTED_EOF_MESSAGE = formatDiagnosticMessage({
 	code: ERROR_CODE.unexpectedEof,
 	params: {},
 });
+const SHORTHAND_PROPERTY_SOURCE = [
+	"type Screen = { paint: () => void }",
+	"const getScreen = (): Screen => {",
+	"    const paint = () => {}",
+	"    return { paint }",
+	"}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const screen = getScreen()",
+	"    screen.paint()",
+	"}",
+	"main()",
+].join("\n");
+const FUNCTION_FIELD_MISMATCH_SOURCE = [
+	"type Handler = { onEvent: (value: i16) => i16 }",
+	"const first = (value: i16): i16 => { return value }",
+	"const second = (value: i16) => {}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const handler: Handler = { onEvent: first }",
+	"    handler.onEvent = second",
+	"}",
+	"main()",
+].join("\n");
+const TYPE_MEMBER_EXPRESSION_SOURCE = [
+	"type Pair = {",
+	"    value: i16 1",
+	"    next: i16",
+	"}",
+	"const consume = (value: i16): i16 => { return value }",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const pair: Pair = { value: 1, next: 2 }",
+	"    consume(pair.next)",
+	"}",
+	"main()",
+].join("\n");
+const PAREN_TYPE_MEMBER_EXPRESSION_SOURCE = [
+	"type Bad = {",
+	"    value: i16 (left +",
+	"        right)",
+	"    next: i16",
+	"}",
+	"const consume = (value: i16): i16 => { return value }",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const bad: Bad = { value: 1, next: 2 }",
+	"    consume(bad.next)",
+	"}",
+	"main()",
+].join("\n");
+const MISSING_PAREN_TYPE_MEMBER_SOURCE = [
+	"type Bad = {",
+	"    value: i16 (left + 1",
+	"    next: i16",
+	"}",
+	"const consume = (value: i16): i16 => { return value }",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const bad: Bad = { value: 1, next: 2 }",
+	"    consume(bad.next)",
+	"}",
+	"main()",
+].join("\n");
+const EXTRA_PAREN_TYPE_MEMBER_SOURCE = [
+	"type Bad = {",
+	"    value: i16 1)",
+	"    next: i16",
+	"}",
+	"const consume = (value: i16): i16 => { return value }",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const bad: Bad = { value: 1, next: 2 }",
+	"    consume(bad.next)",
+	"}",
+	"main()",
+].join("\n");
+const NESTED_BRACE_TYPE_MEMBER_SOURCE = [
+	"type Bad = {",
+	"    value: i16 (left + { nested: 1}",
+	"const after = 1",
+	"const consume = (value: i16): i16 => { return value }",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const bad: Bad = { value: 1 }",
+	"    consume(bad.value)",
+	"    consume(after)",
+	"}",
+	"main()",
+].join("\n");
+const MISMATCHED_PAREN_TYPE_MEMBER_SOURCE = [
+	"type Bad = {",
+	"    value: i16 (left + 1]",
+	"    next: i16",
+	"}",
+	"const consume = (value: i16): i16 => { return value }",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const bad: Bad = { value: 1, next: 2 }",
+	"    consume(bad.next)",
+	"}",
+	"main()",
+].join("\n");
+const MISMATCHED_BRACKET_TYPE_MEMBER_SOURCE = [
+	"type Bad = {",
+	"    value: i16 1 [left + 1)",
+	"    next: i16",
+	"}",
+	"const consume = (value: i16): i16 => { return value }",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const bad: Bad = { value: 1, next: 2 }",
+	"    consume(bad.next)",
+	"}",
+	"main()",
+].join("\n");
+const NESTED_BRACE_ORPHAN_PAREN_TYPE_MEMBER_SOURCE = [
+	"type Bad = {",
+	"    value: i16 (left + { nested: 1",
+	"}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"}",
+	"main())",
+].join("\n");
+const NESTED_BRACE_ORPHAN_CONST_TYPE_MEMBER_SOURCE = [
+	"type Bad = {",
+	"    value: i16 (left + { nested: 1",
+	"}",
+	"const value = 1)",
+	"const consume = (value: i16): i16 => { return value }",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    consume(value)",
+	"}",
+	"main()",
+].join("\n");
+const IDENTIFIER_STATEMENT_ORPHAN_TYPE_MEMBER_SOURCE = [
+	"type Bad = {",
+	"    value: i16 (left + { nested: 1",
+	"}",
+	"main())",
+].join("\n");
+const EXPECTED_SHORTHAND_PROPERTY_MESSAGE = formatDiagnosticMessage({
+	code: ERROR_CODE.shorthandPropertyNotSupported,
+	params: { name: "paint" },
+});
+const EXPECTED_FUNCTION_FIELD_MISMATCH_MESSAGE = formatDiagnosticMessage({
+	code: ERROR_CODE.functionFieldSignatureMismatch,
+	params: {
+		name: "handler.onEvent",
+		expected: "(value: i16) => i16",
+		actual: "(i16) => void",
+		detail: "return type (expected 'i16', found 'void')",
+	},
+});
+const EXPECTED_TYPE_MEMBER_BODY_MESSAGE = formatDiagnosticMessage({
+	code: ERROR_CODE.typeMemberBodyNotSupported,
+	params: {},
+});
+const NESTED_FUNCTION_FIELD_MISMATCH_SOURCE = [
+	"type Header = { fun: (value: i16) => i16 }",
+	"type Nested = { inner: Header }",
+	"const first = (value: i16): i16 => { return value }",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const nested: Nested = { inner: { fun: first } }",
+	"    nested.inner.fun = (): i16 => { return 0 }",
+	"}",
+	"main()",
+].join("\n");
+const FUNCTION_FIELD_RHS_MATCH_SOURCE = [
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const first = { callback: (value: i16): i16 => { return value } }",
+	"    const second = { callback: (value: i16): i16 => { return value } }",
+	"    first.callback = second.callback",
+	"}",
+	"main()",
+].join("\n");
+const FUNCTION_FIELD_RHS_MISMATCH_SOURCE = [
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const first = { callback: (value: i16): i16 => { return value } }",
+	"    const second = { callback: (): i16 => { return 0 } }",
+	"    first.callback = second.callback",
+	"}",
+	"main()",
+].join("\n");
+const PARENTHESIZED_FUNCTION_FIELD_RHS_MATCH_SOURCE = [
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const first = { callback: (value: i16): i16 => { return value } }",
+	"    const second = { callback: (value: i16): i16 => { return value } }",
+	"    first.callback = (second.callback)",
+	"}",
+	"main()",
+].join("\n");
+const PARENTHESIZED_FUNCTION_FIELD_RHS_MISMATCH_SOURCE = [
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const first = { callback: (value: i16): i16 => { return value } }",
+	"    const second = { callback: (): i16 => { return 0 } }",
+	"    first.callback = (second.callback)",
+	"}",
+	"main()",
+].join("\n");
+const EXPECTED_NESTED_FUNCTION_FIELD_MISMATCH_MESSAGE = formatDiagnosticMessage(
+	{
+		code: ERROR_CODE.functionFieldSignatureMismatch,
+		params: {
+			name: "nested.inner.fun",
+			expected: "(value: i16) => i16",
+			actual: "() => i16",
+			detail: "parameter count (expected 1, found 0)",
+		},
+	},
+);
+const EXPECTED_FUNCTION_FIELD_RHS_MISMATCH_MESSAGE = formatDiagnosticMessage({
+	code: ERROR_CODE.functionFieldSignatureMismatch,
+	params: {
+		name: "first.callback",
+		expected: "(i16) => i16",
+		actual: "() => i16",
+		detail: "parameter count (expected 1, found 0)",
+	},
+});
+
+const THIS_READ_SOURCE = [
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const value = this.x",
+	"}",
+	"main()",
+].join("\n");
+const ANONYMOUS_RETURN_TYPE_SOURCE = [
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const adder = {",
+	"        apply: (value: i16) => {",
+	"            const local: i16 = value",
+	"            return local",
+	"        }",
+	"    }",
+	"    adder.apply(7)",
+	"}",
+	"main()",
+].join("\n");
+const ANONYMOUS_CAPTURE_SOURCE = [
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const offset: i16 = 3",
+	"    const adder = {",
+	"        apply: (value: i16): i16 => { return value + offset }",
+	"    }",
+	"    adder.apply(5)",
+	"}",
+	"main()",
+].join("\n");
+const ANONYMOUS_SELF_REFERENCE_SOURCE = [
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const holder = {",
+	"        value: 3,",
+	"        read: (): i16 => { return holder.value }",
+	"    }",
+	"    holder.read()",
+	"}",
+	"main()",
+].join("\n");
+const VALID_ANONYMOUS_FUNCTION_SOURCE = [
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const adder = { apply: (value: i16): i16 => { return value + 1 } }",
+	"    adder.apply(3)",
+	"}",
+	"main()",
+].join("\n");
+const EXPECTED_THIS_NOT_SUPPORTED_MESSAGE = formatDiagnosticMessage({
+	code: ERROR_CODE.thisNotSupported,
+	params: {},
+});
+const EXPECTED_ANONYMOUS_RETURN_TYPE_MESSAGE = formatDiagnosticMessage({
+	code: ERROR_CODE.anonymousObjectFunctionReturnTypeRequired,
+	params: { property: "apply" },
+});
+const EXPECTED_ANONYMOUS_CAPTURE_MESSAGE = formatDiagnosticMessage({
+	code: ERROR_CODE.anonymousObjectFunctionCapture,
+	params: { property: "apply" },
+});
+const EXPECTED_ANONYMOUS_SELF_REFERENCE_MESSAGE = formatDiagnosticMessage({
+	code: ERROR_CODE.anonymousObjectFunctionSelfReference,
+	params: { property: "read", name: "holder" },
+});
+
+const renderFullRange = (diagnostic) => {
+	if (!diagnostic) {
+		return "none";
+	}
+	const start = diagnostic.range.start;
+	const end = diagnostic.range.end;
+	return `${start.line + 1}:${start.character + 1}-${end.line + 1}:${end.character + 1}`;
+};
 
 const MISSING_IMPORT_BRACE_SOURCE = "import { X";
 const MISSING_IMPORT_BRACE_TRAILING_SOURCE = [
@@ -785,6 +1169,86 @@ const checkCallTargetLspDiagnostic = () => {
 	);
 };
 
+const checkShadowedParameterCallLspDiagnostic = async () => {
+	const diagnostics = await computeDiagnostics(
+		SHADOWED_PARAMETER_CALL_SOURCE,
+		null,
+		SHADOW_LIBRARIES,
+		false,
+		true,
+	);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	return expectEqual(
+		"LSP shows a call on the shadowing parameter at the callee",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic?.severity,
+			errorDiagnostic
+				? `${errorDiagnostic.range.start.line + 1}:${errorDiagnostic.range.start.character + 1}-${errorDiagnostic.range.end.character + 1}`
+				: "none",
+		].join("|"),
+		[1, ERROR_CODE.callTargetNotCallable, LSP_SEVERITY.error, "3:5-11"].join(
+			"|",
+		),
+	);
+};
+
+const checkRepeatedFunctionNameParameterLspDiagnostic = async () => {
+	const diagnostics = await computeDiagnostics(
+		REPEATED_FUNCTION_NAME_PARAMETER_SOURCE,
+		null,
+		{},
+		false,
+		true,
+	);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	return expectEqual(
+		"LSP shows a parameter that repeats the function name at the parameter range",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic?.severity,
+			errorDiagnostic
+				? `${errorDiagnostic.range.start.line + 1}:${errorDiagnostic.range.start.character + 1}-${errorDiagnostic.range.end.character + 1}`
+				: "none",
+		].join("|"),
+		[1, ERROR_CODE.duplicateDeclaration, LSP_SEVERITY.error, "1:12-13"].join(
+			"|",
+		),
+	);
+};
+
+const checkBlockShadowLspDiagnostics = async () => {
+	const diagnostics = await computeDiagnostics(
+		BLOCK_SHADOW_SOURCE,
+		null,
+		SHADOW_LIBRARIES,
+		false,
+		true,
+	);
+	return expectEqual(
+		"LSP reports no diagnostic when a block-local shadows an import",
+		countErrorDiagnostics(diagnostics),
+		0,
+	);
+};
+
+const checkImportedReferenceFieldLspDiagnostics = async () => {
+	const diagnostics = await computeDiagnostics(
+		IMPORTED_REFERENCE_FIELD_SOURCE,
+		null,
+		SHADOW_LIBRARIES,
+		false,
+		true,
+	);
+	return expectEqual(
+		"LSP reports no diagnostic for an imported function used as a literal field",
+		countErrorDiagnostics(diagnostics),
+		0,
+	);
+};
+
 const checkDanglingMemberParserErrorKeepsNextStatement = () => {
 	const templateResult = parseSource(DANGLING_MEMBER_TEMPLATE_SOURCE);
 	const templateError = templateResult.errors[0];
@@ -1140,6 +1604,482 @@ const checkCoreLibraryDocumentHasNoDuplicateDeclaration = async () => {
 	);
 };
 
+const checkShorthandPropertyLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(SHORTHAND_PROPERTY_SOURCE);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	const cascadingCodes = [
+		ERROR_CODE.unsupportedLocalClosure,
+		ERROR_CODE.duplicateDeclaration,
+		ERROR_CODE.unreachableCode,
+	];
+	const cascadingCount = diagnostics.filter((diagnostic) => {
+		return cascadingCodes.includes(diagnostic.code);
+	}).length;
+	return expectEqual(
+		"LSP reports one shorthand diagnostic without a closure cascade",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic?.message,
+			renderFullRange(errorDiagnostic),
+			errorDiagnostic?.severity,
+			cascadingCount,
+		].join("|"),
+		[
+			1,
+			ERROR_CODE.shorthandPropertyNotSupported,
+			EXPECTED_SHORTHAND_PROPERTY_MESSAGE,
+			"4:14-4:19",
+			LSP_SEVERITY.error,
+			0,
+		].join("|"),
+	);
+};
+
+const checkFunctionFieldSignatureLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(FUNCTION_FIELD_MISMATCH_SOURCE);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	return expectEqual(
+		"LSP reports one function-field signature mismatch at the assigned value",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic?.message,
+			renderFullRange(errorDiagnostic),
+			errorDiagnostic?.severity,
+		].join("|"),
+		[
+			1,
+			ERROR_CODE.functionFieldSignatureMismatch,
+			EXPECTED_FUNCTION_FIELD_MISMATCH_MESSAGE,
+			"8:23-8:29",
+			LSP_SEVERITY.error,
+		].join("|"),
+	);
+};
+
+const checkTypeMemberExpressionLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(TYPE_MEMBER_EXPRESSION_SOURCE);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	return expectEqual(
+		"LSP reports one type-member body diagnostic without a cascade",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic?.message,
+			renderFullRange(errorDiagnostic),
+			errorDiagnostic?.severity,
+		].join("|"),
+		[
+			1,
+			ERROR_CODE.typeMemberBodyNotSupported,
+			EXPECTED_TYPE_MEMBER_BODY_MESSAGE,
+			"2:16-2:17",
+			LSP_SEVERITY.error,
+		].join("|"),
+	);
+};
+
+const checkParenTypeMemberExpressionLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(
+		PAREN_TYPE_MEMBER_EXPRESSION_SOURCE,
+	);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	return expectEqual(
+		"LSP reports one parenthesized type-member body diagnostic without a cascade",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic?.message,
+			renderFullRange(errorDiagnostic),
+			errorDiagnostic?.severity,
+		].join("|"),
+		[
+			1,
+			ERROR_CODE.typeMemberBodyNotSupported,
+			EXPECTED_TYPE_MEMBER_BODY_MESSAGE,
+			"2:16-3:15",
+			LSP_SEVERITY.error,
+		].join("|"),
+	);
+};
+
+const checkUnbalancedDelimiterTypeMemberLspDiagnostic = () => {
+	const missingDiagnostics = computeEntryDiagnostics(
+		MISSING_PAREN_TYPE_MEMBER_SOURCE,
+	);
+	const extraDiagnostics = computeEntryDiagnostics(
+		EXTRA_PAREN_TYPE_MEMBER_SOURCE,
+	);
+	const missingDiagnostic = findErrorDiagnostic(missingDiagnostics);
+	const extraDiagnostic = findErrorDiagnostic(extraDiagnostics);
+	return expectEqual(
+		"LSP reports a single type-member body diagnostic for an unclosed or an extra delimiter",
+		[
+			countErrorDiagnostics(missingDiagnostics),
+			missingDiagnostic?.code,
+			renderFullRange(missingDiagnostic),
+			countErrorDiagnostics(extraDiagnostics),
+			extraDiagnostic?.code,
+			renderFullRange(extraDiagnostic),
+		].join("|"),
+		[
+			1,
+			ERROR_CODE.typeMemberBodyNotSupported,
+			"2:16-2:25",
+			1,
+			ERROR_CODE.typeMemberBodyNotSupported,
+			"2:16-2:18",
+		].join("|"),
+	);
+};
+
+const collectTopLevelVariableNames = (ast) => {
+	return ast.body
+		.filter((node) => {
+			return node.type === AST_NODE.variableDeclaration;
+		})
+		.map((node) => {
+			return node.declarations[0]?.id?.name;
+		});
+};
+
+const checkNestedBraceTypeMemberLspDiagnostic = () => {
+	const nestedDiagnostics = computeEntryDiagnostics(
+		NESTED_BRACE_TYPE_MEMBER_SOURCE,
+	);
+	const mismatchedParenDiagnostics = computeEntryDiagnostics(
+		MISMATCHED_PAREN_TYPE_MEMBER_SOURCE,
+	);
+	const mismatchedBracketDiagnostics = computeEntryDiagnostics(
+		MISMATCHED_BRACKET_TYPE_MEMBER_SOURCE,
+	);
+	const nestedError = findErrorDiagnostic(nestedDiagnostics);
+	const mismatchedParenError = findErrorDiagnostic(mismatchedParenDiagnostics);
+	const mismatchedBracketError = findErrorDiagnostic(
+		mismatchedBracketDiagnostics,
+	);
+	const nestedAst = parseSource(NESTED_BRACE_TYPE_MEMBER_SOURCE).ast;
+	const mismatchedParenAst = parseSource(
+		MISMATCHED_PAREN_TYPE_MEMBER_SOURCE,
+	).ast;
+	const mismatchedBracketAst = parseSource(
+		MISMATCHED_BRACKET_TYPE_MEMBER_SOURCE,
+	).ast;
+	return expectEqual(
+		"LSP reports one type-member body diagnostic for a nested brace or a mismatched delimiter without swallowing the rest",
+		[
+			countErrorDiagnostics(nestedDiagnostics),
+			nestedError?.code,
+			collectTopLevelVariableNames(nestedAst).join(","),
+			countErrorDiagnostics(mismatchedParenDiagnostics),
+			mismatchedParenError?.code,
+			collectTopLevelVariableNames(mismatchedParenAst).join(","),
+			countErrorDiagnostics(mismatchedBracketDiagnostics),
+			mismatchedBracketError?.code,
+			collectTopLevelVariableNames(mismatchedBracketAst).join(","),
+		].join("|"),
+		[
+			1,
+			ERROR_CODE.typeMemberBodyNotSupported,
+			"after,consume,setup,main",
+			1,
+			ERROR_CODE.typeMemberBodyNotSupported,
+			"consume,setup,main",
+			1,
+			ERROR_CODE.typeMemberBodyNotSupported,
+			"consume,setup,main",
+		].join("|"),
+	);
+};
+
+const countDiagnosticsWithCode = (diagnostics, code) => {
+	return diagnostics.filter((diagnostic) => {
+		return diagnostic.code === code;
+	}).length;
+};
+
+const checkOrphanDelimiterTypeMemberLspDiagnostic = () => {
+	const orphanParenDiagnostics = computeEntryDiagnostics(
+		NESTED_BRACE_ORPHAN_PAREN_TYPE_MEMBER_SOURCE,
+	);
+	const orphanConstDiagnostics = computeEntryDiagnostics(
+		NESTED_BRACE_ORPHAN_CONST_TYPE_MEMBER_SOURCE,
+	);
+	const orphanParenError = findErrorDiagnostic(orphanParenDiagnostics);
+	const orphanConstError = findErrorDiagnostic(orphanConstDiagnostics);
+	const orphanParenParse = parseSource(
+		NESTED_BRACE_ORPHAN_PAREN_TYPE_MEMBER_SOURCE,
+	);
+	const orphanConstParse = parseSource(
+		NESTED_BRACE_ORPHAN_CONST_TYPE_MEMBER_SOURCE,
+	);
+	return expectEqual(
+		"LSP reports one type-member body diagnostic without an unexpected EOF when a later orphan delimiter exists",
+		[
+			countErrorDiagnostics(orphanParenDiagnostics),
+			orphanParenError?.code,
+			orphanParenError?.severity,
+			renderFullRange(orphanParenError),
+			countDiagnosticsWithCode(
+				orphanParenParse.errors,
+				ERROR_CODE.typeMemberBodyNotSupported,
+			),
+			countDiagnosticsWithCode(
+				orphanParenParse.errors,
+				ERROR_CODE.unexpectedEof,
+			),
+			collectTopLevelVariableNames(orphanParenParse.ast).join(","),
+			countErrorDiagnostics(orphanConstDiagnostics),
+			orphanConstError?.code,
+			orphanConstError?.severity,
+			renderFullRange(orphanConstError),
+			countDiagnosticsWithCode(
+				orphanConstParse.errors,
+				ERROR_CODE.typeMemberBodyNotSupported,
+			),
+			countDiagnosticsWithCode(
+				orphanConstParse.errors,
+				ERROR_CODE.unexpectedEof,
+			),
+			collectTopLevelVariableNames(orphanConstParse.ast).join(","),
+		].join("|"),
+		[
+			1,
+			ERROR_CODE.typeMemberBodyNotSupported,
+			LSP_SEVERITY.error,
+			"2:16-2:35",
+			1,
+			0,
+			"setup,main",
+			1,
+			ERROR_CODE.typeMemberBodyNotSupported,
+			LSP_SEVERITY.error,
+			"2:16-2:35",
+			1,
+			0,
+			"value,consume,setup,main",
+		].join("|"),
+	);
+};
+
+const checkIdentifierStatementOrphanTypeMemberLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(
+		IDENTIFIER_STATEMENT_ORPHAN_TYPE_MEMBER_SOURCE,
+	);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	const parseResult = parseSource(
+		IDENTIFIER_STATEMENT_ORPHAN_TYPE_MEMBER_SOURCE,
+	);
+	return expectEqual(
+		"LSP keeps the type and a following 'main()' statement when an orphan delimiter appears",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic?.severity,
+			renderFullRange(errorDiagnostic),
+			countDiagnosticsWithCode(
+				parseResult.errors,
+				ERROR_CODE.typeMemberBodyNotSupported,
+			),
+			countDiagnosticsWithCode(parseResult.errors, ERROR_CODE.unexpectedEof),
+			parseResult.ast.body
+				.map((node) => {
+					return node.type;
+				})
+				.join(","),
+		].join("|"),
+		[
+			1,
+			ERROR_CODE.typeMemberBodyNotSupported,
+			LSP_SEVERITY.error,
+			"2:16-2:35",
+			1,
+			0,
+			`${AST_NODE.typeDeclaration},${AST_NODE.expressionStatement},${AST_NODE.expressionStatement}`,
+		].join("|"),
+	);
+};
+
+const checkNestedFunctionFieldSignatureLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(
+		NESTED_FUNCTION_FIELD_MISMATCH_SOURCE,
+	);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	return expectEqual(
+		"LSP resolves a nested receiver when reporting a function-field mismatch",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic?.message,
+			errorDiagnostic
+				? `${errorDiagnostic.range.start.line + 1}:${errorDiagnostic.range.start.character + 1}`
+				: "none",
+		].join("|"),
+		[
+			1,
+			ERROR_CODE.functionFieldSignatureMismatch,
+			EXPECTED_NESTED_FUNCTION_FIELD_MISMATCH_MESSAGE,
+			"8:35",
+		].join("|"),
+	);
+};
+
+const checkFunctionFieldRhsCopyLspDiagnostic = () => {
+	const matchingDiagnostics = computeEntryDiagnostics(
+		FUNCTION_FIELD_RHS_MATCH_SOURCE,
+	);
+	const mismatchDiagnostics = computeEntryDiagnostics(
+		FUNCTION_FIELD_RHS_MISMATCH_SOURCE,
+	);
+	const mismatchDiagnostic = findErrorDiagnostic(mismatchDiagnostics);
+	return expectEqual(
+		"LSP accepts a copied function field with the same signature and rejects a different one",
+		[
+			countErrorDiagnostics(matchingDiagnostics),
+			countErrorDiagnostics(mismatchDiagnostics),
+			mismatchDiagnostic?.code,
+			mismatchDiagnostic?.message,
+			mismatchDiagnostic
+				? `${mismatchDiagnostic.range.start.line + 1}:${mismatchDiagnostic.range.start.character + 1}`
+				: "none",
+		].join("|"),
+		[
+			0,
+			1,
+			ERROR_CODE.functionFieldSignatureMismatch,
+			EXPECTED_FUNCTION_FIELD_RHS_MISMATCH_MESSAGE,
+			"6:22",
+		].join("|"),
+	);
+};
+
+const checkParenthesizedFunctionFieldRhsCopyLspDiagnostic = () => {
+	const matchingDiagnostics = computeEntryDiagnostics(
+		PARENTHESIZED_FUNCTION_FIELD_RHS_MATCH_SOURCE,
+	);
+	const mismatchDiagnostics = computeEntryDiagnostics(
+		PARENTHESIZED_FUNCTION_FIELD_RHS_MISMATCH_SOURCE,
+	);
+	const mismatchDiagnostic = findErrorDiagnostic(mismatchDiagnostics);
+	return expectEqual(
+		"LSP resolves a parenthesized copied function field and rejects a different signature",
+		[
+			countErrorDiagnostics(matchingDiagnostics),
+			countErrorDiagnostics(mismatchDiagnostics),
+			mismatchDiagnostic?.code,
+			mismatchDiagnostic?.message,
+			mismatchDiagnostic
+				? `${mismatchDiagnostic.range.start.line + 1}:${mismatchDiagnostic.range.start.character + 1}`
+				: "none",
+		].join("|"),
+		[
+			0,
+			1,
+			ERROR_CODE.functionFieldSignatureMismatch,
+			EXPECTED_FUNCTION_FIELD_RHS_MISMATCH_MESSAGE,
+			"6:22",
+		].join("|"),
+	);
+};
+
+const checkThisNotSupportedLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(THIS_READ_SOURCE);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	return expectEqual(
+		"LSP reports `this` as a single error at the this token",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic?.severity,
+			errorDiagnostic?.message,
+			renderFullRange(errorDiagnostic),
+		].join("|"),
+		[
+			1,
+			ERROR_CODE.thisNotSupported,
+			LSP_SEVERITY.error,
+			EXPECTED_THIS_NOT_SUPPORTED_MESSAGE,
+			"4:19-4:23",
+		].join("|"),
+	);
+};
+
+const checkAnonymousFunctionReturnTypeLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(ANONYMOUS_RETURN_TYPE_SOURCE);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	return expectEqual(
+		"LSP reports an uninferable anonymous function return type on the property",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic?.severity,
+			errorDiagnostic?.message,
+			renderFullRange(errorDiagnostic),
+		].join("|"),
+		[
+			1,
+			ERROR_CODE.anonymousObjectFunctionReturnTypeRequired,
+			LSP_SEVERITY.error,
+			EXPECTED_ANONYMOUS_RETURN_TYPE_MESSAGE,
+			"5:9-9:6",
+		].join("|"),
+	);
+};
+
+const checkAnonymousFunctionCaptureLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(ANONYMOUS_CAPTURE_SOURCE);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	return expectEqual(
+		"LSP reports a captured local in an anonymous function on the property",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic?.severity,
+			errorDiagnostic?.message,
+			renderFullRange(errorDiagnostic),
+		].join("|"),
+		[
+			1,
+			ERROR_CODE.anonymousObjectFunctionCapture,
+			LSP_SEVERITY.error,
+			EXPECTED_ANONYMOUS_CAPTURE_MESSAGE,
+			"6:9-7:6",
+		].join("|"),
+	);
+};
+
+const checkAnonymousFunctionSelfReferenceLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(ANONYMOUS_SELF_REFERENCE_SOURCE);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	return expectEqual(
+		"LSP reports a self reference in an anonymous function on the property",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic?.severity,
+			errorDiagnostic?.message,
+			renderFullRange(errorDiagnostic),
+		].join("|"),
+		[
+			1,
+			ERROR_CODE.anonymousObjectFunctionSelfReference,
+			LSP_SEVERITY.error,
+			EXPECTED_ANONYMOUS_SELF_REFERENCE_MESSAGE,
+			"6:9-7:6",
+		].join("|"),
+	);
+};
+
+const checkValidAnonymousFunctionsHaveNoDiagnostics = () => {
+	const diagnostics = computeEntryDiagnostics(VALID_ANONYMOUS_FUNCTION_SOURCE);
+	return expectEqual(
+		"LSP reports no diagnostic for a valid anonymous function literal",
+		countErrorDiagnostics(diagnostics),
+		0,
+	);
+};
+
 export const runLspDiagnosticsChecks = async () => {
 	return [
 		checkMissingImportBraceReportsSingleError(),
@@ -1157,6 +2097,26 @@ export const runLspDiagnosticsChecks = async () => {
 		checkAsyncTaskMemberAccessLspDiagnostic(),
 		checkAsyncTaskArgumentLspDiagnostic(),
 		checkCallTargetLspDiagnostic(),
+		await checkShadowedParameterCallLspDiagnostic(),
+		await checkRepeatedFunctionNameParameterLspDiagnostic(),
+		await checkBlockShadowLspDiagnostics(),
+		await checkImportedReferenceFieldLspDiagnostics(),
+		checkShorthandPropertyLspDiagnostic(),
+		checkFunctionFieldSignatureLspDiagnostic(),
+		checkTypeMemberExpressionLspDiagnostic(),
+		checkParenTypeMemberExpressionLspDiagnostic(),
+		checkUnbalancedDelimiterTypeMemberLspDiagnostic(),
+		checkNestedBraceTypeMemberLspDiagnostic(),
+		checkOrphanDelimiterTypeMemberLspDiagnostic(),
+		checkIdentifierStatementOrphanTypeMemberLspDiagnostic(),
+		checkNestedFunctionFieldSignatureLspDiagnostic(),
+		checkFunctionFieldRhsCopyLspDiagnostic(),
+		checkParenthesizedFunctionFieldRhsCopyLspDiagnostic(),
+		checkThisNotSupportedLspDiagnostic(),
+		checkAnonymousFunctionReturnTypeLspDiagnostic(),
+		checkAnonymousFunctionCaptureLspDiagnostic(),
+		checkAnonymousFunctionSelfReferenceLspDiagnostic(),
+		checkValidAnonymousFunctionsHaveNoDiagnostics(),
 		checkUnconvertibleInterpolationLspDiagnostic(),
 		checkCompoundLiteralInterpolationLspDiagnostic(),
 		checkConvertibleInterpolationLspDiagnostics(),

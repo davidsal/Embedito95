@@ -8,6 +8,8 @@ import {
 } from "../constants.js";
 import { makeDiagnostic } from "../errors.js";
 import { isAsyncTaskType } from "./async-task-type.js";
+import { hasVisibleLocalBinding } from "./expression-objects.js";
+import { decodeFunctionType } from "./object-shapes.js";
 import { walk } from "./walk.js";
 
 export const expressionHasEffect = (node) => {
@@ -92,10 +94,21 @@ const resolveFunctionReferenceName = (state, calleeName) => {
 	return isKnownFunctionName(state, initializer.name) ? initializer.name : null;
 };
 
-const resolveCallTargetType = (state, name, resolvedName, callee) => {
-	const variableType = state.variableTypes.resolve(name, callee.loc);
-	if (variableType && variableType !== UNRESOLVED_TYPE) {
-		return variableType;
+// A visible local binding (a parameter, a local declaration or an alias) wins
+// over an imported function of the same name: the callee type must come from the
+// local binding only, never from the library it shadows. Without a local
+// binding the name resolves through the imported library type table; a
+// function definition is handled by the caller before reaching this point.
+const resolveCallTargetType = (
+	state,
+	name,
+	resolvedName,
+	callee,
+	hasLocalBinding,
+) => {
+	if (hasLocalBinding) {
+		const localType = state.variableTypes.resolve(name, callee.loc);
+		return localType && localType !== UNRESOLVED_TYPE ? localType : null;
 	}
 	const libraryType = state.libNameToType?.[resolvedName];
 	return libraryType ?? null;
@@ -138,10 +151,21 @@ export const checkCallExpressionTargets = (state) => {
 			}
 			const name = callee.name;
 			const resolvedName = state.resolveImportedName(name);
-			if (state.functionDefinitions[resolvedName]) {
+			const hasLocalBinding = hasVisibleLocalBinding(
+				state.ast,
+				name,
+				callee.loc,
+			);
+			if (!hasLocalBinding && state.functionDefinitions[resolvedName]) {
 				return;
 			}
-			const type = resolveCallTargetType(state, name, resolvedName, callee);
+			const type = resolveCallTargetType(
+				state,
+				name,
+				resolvedName,
+				callee,
+				hasLocalBinding,
+			);
 			if (!type) {
 				const functionReferenceName = resolveFunctionReferenceName(state, name);
 				if (functionReferenceName) {
@@ -154,6 +178,21 @@ export const checkCallExpressionTargets = (state) => {
 					);
 				}
 				return;
+			}
+			// A variable explicitly typed as a function pointer (`const h = f`) is
+			// still called through a variable, which e95 does not support.
+			if (decodeFunctionType(type)) {
+				const functionReferenceName = resolveFunctionReferenceName(state, name);
+				if (functionReferenceName) {
+					state.errors.push(
+						makeDiagnostic({
+							code: ERROR_CODE.functionReferenceCall,
+							params: { name, target: functionReferenceName },
+							location: callee.loc,
+						}),
+					);
+					return;
+				}
 			}
 			if (type.includes(FUNCTION_TYPE_ARROW)) {
 				return;

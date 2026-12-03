@@ -22,8 +22,10 @@ TypeScript, keywords, and where each topic lives.
   classic Arduino overflow bugs.
 - **`async` / `await` protothreads.** `sleep(ms)` yields the CPU for that time;
   `sleep()` yields one event-loop pass.
-- **Memory tuned for small devices.** Arrays, strings and objects are
-  heap-backed, reference-counted handles, including fixed-size `T[N]` arrays.
+- **Memory tuned for small devices.** Arrays, strings, objects of nominal `type`
+  and untyped data-only literals are heap-backed, reference-counted handles
+  (`Object<T>`), including fixed-size `T[N]` arrays. Untyped literals with
+  function fields (with or without data) are materialized by value as structs.
   See [Engine](engine.md) for the runtime details.
 - **Reference counting with runtime cycle collection.** Reference-counted
   handles can form cycles (for example, `node.next = node`), and the runtime
@@ -42,7 +44,7 @@ what does not. When something is missing, use the e95 form.
 | TypeScript | e95 |
 | --- | --- |
 | `interface` | Use `type Name = { ... }`. |
-| `class`, `extends`, `new` | Use a `type` with functions, or plain functions. |
+| `class`, `extends`, `new` | Use a `type` for the data and function signatures, plus free functions that receive the handle. For private mutable state, use a closure factory. |
 | `any`, `unknown`, `never` | Every value has a concrete type. |
 | `string \| number`, other unions | Only `T \| null`. |
 | `===`, `!==` | `==`, `!=`. |
@@ -64,7 +66,7 @@ what does not. When something is missing, use the e95 form.
 
 `import`, `from`, `export`, `const`, `let`, `type`, `enum`, `if`, `else`,
 `switch`, `case`, `default`, `break`, `while`, `do`, `for`, `return`, `async`,
-`await`, `this`, `true`, `false`, `null`.
+`await`, `true`, `false`, `null`.
 
 `function` is reserved by the lexer but rejected by the parser: use an arrow
 function assigned to `const`.

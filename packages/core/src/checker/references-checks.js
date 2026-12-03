@@ -54,16 +54,10 @@ export const checkUndefinedReferences = (state) => {
 				}
 				return;
 			}
+			// `this` is rejected by `checkThisUsage` with a single dedicated
+			// diagnostic. Do not also resolve it here, or every use would also
+			// report `undefinedReference` (and cascade into `this.<member>`).
 			if (node.type === AST_NODE.thisExpression) {
-				if (selfContextStack.length === 0) {
-					state.errors.push(
-						makeDiagnostic({
-							code: ERROR_CODE.undefinedReference,
-							params: { name: "this" },
-							location: node.loc,
-						}),
-					);
-				}
 				return;
 			}
 			if (node.type === AST_NODE.callExpression && node.callee) {
@@ -72,37 +66,13 @@ export const checkUndefinedReferences = (state) => {
 				return false;
 			}
 			if (node.type === AST_NODE.memberExpression) {
-				walk(node.object, options);
-				const memberName = node.property?.name;
+				// A `this.<member>` chain is covered by the `this` diagnostic;
+				// checking the member again here would only add noise.
 				if (node.object?.type === AST_NODE.thisExpression) {
-					if (selfContextStack.length === 0) {
-						state.errors.push(
-							makeDiagnostic({
-								code: ERROR_CODE.undefinedReference,
-								params: { name: "this" },
-								location: node.object.loc,
-							}),
-						);
-					} else if (memberName) {
-						const typeName = selfContextStack[selfContextStack.length - 1];
-						const type = state.objectTypes[typeName];
-						if (
-							type &&
-							!type.fields?.[memberName] &&
-							!type.methods?.[memberName] &&
-							!type.capturedFieldTypes?.has(memberName)
-						) {
-							state.errors.push(
-								makeDiagnostic({
-									code: ERROR_CODE.undefinedReference,
-									params: { name: `this.${memberName}` },
-									location: node.property.loc ?? node.loc,
-								}),
-							);
-						}
-					}
 					return false;
 				}
+				walk(node.object, options);
+				const memberName = node.property?.name;
 				if (node.object?.type === AST_NODE.identifier && memberName) {
 					if (
 						node.property?.name &&
@@ -167,25 +137,121 @@ export const checkUsedBeforeDeclaration = (state) => {
 	}
 };
 
+const reportDuplicateDeclaration = (state, name, location) => {
+	state.errors.push(
+		makeDiagnostic({
+			code: ERROR_CODE.duplicateDeclaration,
+			params: { name },
+			location,
+		}),
+	);
+};
+
+const unwrapParenthesizedExpression = (node) => {
+	let current = node;
+	while (current?.type === AST_NODE.parenthesizedExpression) {
+		current = current.expression;
+	}
+	return current ?? null;
+};
+
+// e95 has no named function declarations: a function gets its name from the
+// `const`/`let` variable that holds it. Map each function expression to the
+// declarator identifier so its own name can join its parameter scope. Functions
+// without a binding (callbacks, object fields) stay unnamed.
+const collectFunctionNamesByExpression = (ast) => {
+	const names = new Map();
+	walk(ast, {
+		enter: (node) => {
+			if (node.type !== AST_NODE.variableDeclaration) {
+				return;
+			}
+			for (const declarator of node.declarations ?? []) {
+				const initializer = unwrapParenthesizedExpression(declarator?.init);
+				if (
+					initializer?.type === AST_NODE.functionExpression &&
+					declarator?.id?.name
+				) {
+					names.set(initializer, declarator.id.name);
+				}
+			}
+		},
+	});
+	return names;
+};
+
+// A function's parameters and its body block share one lexical scope: a
+// `const`/`let` in the body must not shadow a parameter (that would emit an
+// invalid C++ redeclaration), and two parameters with the same name collide.
+// The function's own name joins that scope as well, so a parameter or body local
+// cannot reuse it; recursion stays legal because references are not declarations.
+// The body block is skipped as a new scope by comparing it to `function.body`
+// instead of assuming it is the first block encountered.
+const enterFunctionScope = (
+	state,
+	node,
+	scopeStack,
+	functionStack,
+	functionNames,
+) => {
+	const parameterScope = new Set();
+	const functionName = functionNames.get(node);
+	if (functionName) {
+		parameterScope.add(functionName);
+	}
+	for (const param of node.params ?? []) {
+		const name = param?.name;
+		if (!name) {
+			continue;
+		}
+		if (parameterScope.has(name)) {
+			reportDuplicateDeclaration(state, name, param.loc ?? node.loc);
+		}
+		parameterScope.add(name);
+	}
+	scopeStack.push(parameterScope);
+	functionStack.push(node);
+};
+
+const isFunctionBodyBlock = (node, functionStack) => {
+	if (node.type !== AST_NODE.blockStatement) {
+		return false;
+	}
+	const currentFunction = functionStack[functionStack.length - 1];
+	return currentFunction?.body === node;
+};
+
 export const checkScopeDuplicates = (state) => {
 	const scopeStack = [];
+	const functionStack = [];
+	const functionNames = collectFunctionNamesByExpression(state.ast);
 
 	const allNames = new Set(REQUIRED_FUNCTIONS);
 
 	for (const name of state.defined.keys()) {
 		allNames.add(name);
 	}
-	for (const statement of state.ast.body) {
-		if (statement.type === AST_NODE.importDeclaration && statement.source) {
-			for (const specifier of statement.specifiers) {
-				allNames.add(getImportEffectiveName(specifier));
-			}
-		}
-	}
+	// Imports are module-level bindings: they only conflict with another
+	// declaration in the module scope, which `declarations.js` already validates.
+	// A block-local (`let`/`const`) or parameter with the same name shadows the
+	// import instead of colliding with it, so it must not be added here.
 	scopeStack.push(allNames);
 
 	walk(state.ast, {
 		enter: (node) => {
+			if (node.type === AST_NODE.functionExpression) {
+				enterFunctionScope(
+					state,
+					node,
+					scopeStack,
+					functionStack,
+					functionNames,
+				);
+				return;
+			}
+			if (isFunctionBodyBlock(node, functionStack)) {
+				return;
+			}
 			scopeEnter(node, scopeStack);
 			if (
 				node.type === AST_NODE.variableDeclaration &&
@@ -194,23 +260,30 @@ export const checkScopeDuplicates = (state) => {
 				const declaration = getDeclaration(node);
 				const name = declaration?.id?.name;
 				if (name) {
-					for (const scope of scopeStack) {
-						if (scope.has(name)) {
-							state.errors.push(
-								makeDiagnostic({
-									code: ERROR_CODE.duplicateDeclaration,
-									params: { name },
-									location: declaration.id?.loc ?? node.loc,
-								}),
-							);
-							break;
-						}
+					// Only a declaration in the same scope is a duplicate; a nested
+					// block may shadow an outer local or an imported function, and a
+					// function body shares its parameter scope.
+					const currentScope = scopeStack[scopeStack.length - 1];
+					if (currentScope.has(name)) {
+						reportDuplicateDeclaration(
+							state,
+							name,
+							declaration.id?.loc ?? node.loc,
+						);
 					}
-					scopeStack[scopeStack.length - 1].add(name);
+					currentScope.add(name);
 				}
 			}
 		},
 		exit: (node) => {
+			if (node.type === AST_NODE.functionExpression) {
+				functionStack.pop();
+				scopeStack.pop();
+				return;
+			}
+			if (isFunctionBodyBlock(node, functionStack)) {
+				return;
+			}
 			scopeExit(node, scopeStack);
 		},
 	});

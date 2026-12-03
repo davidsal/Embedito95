@@ -59,6 +59,8 @@ const resolveReturnArgumentType = (
 	resolveCallType,
 	wordSize,
 	objectTypes,
+	ast,
+	resolveImportedFunction,
 ) => {
 	if (!node || typeof node !== "object") {
 		return null;
@@ -78,6 +80,8 @@ const resolveReturnArgumentType = (
 					resolveCallType,
 					wordSize,
 					objectTypes,
+					ast,
+					resolveImportedFunction,
 				);
 			});
 			return resolveCallType?.(node.callee?.name, argumentTypes) ?? null;
@@ -107,6 +111,8 @@ const resolveReturnArgumentType = (
 				resolveCallType,
 				wordSize,
 				objectTypes,
+				ast,
+				resolveImportedFunction,
 			);
 		case AST_NODE.unaryExpression: {
 			const operand = resolveReturnArgumentType(
@@ -115,6 +121,8 @@ const resolveReturnArgumentType = (
 				resolveCallType,
 				wordSize,
 				objectTypes,
+				ast,
+				resolveImportedFunction,
 			);
 			return node.operator === "-" && operand
 				? resolveNegationType(operand, wordSize)
@@ -127,6 +135,8 @@ const resolveReturnArgumentType = (
 				resolveCallType,
 				wordSize,
 				objectTypes,
+				ast,
+				resolveImportedFunction,
 			);
 			const right = resolveReturnArgumentType(
 				node.right,
@@ -134,6 +144,8 @@ const resolveReturnArgumentType = (
 				resolveCallType,
 				wordSize,
 				objectTypes,
+				ast,
+				resolveImportedFunction,
 			);
 			return left && right
 				? resolveBinaryOperationType(node.operator, left, right)
@@ -144,8 +156,13 @@ const resolveReturnArgumentType = (
 				node,
 				resolveNameType,
 				resolveCallType,
-				{},
+				objectTypes,
 				wordSize,
+				ast,
+				null,
+				null,
+				true,
+				resolveImportedFunction,
 			);
 			return encodeObjectShape(fields);
 		}
@@ -157,6 +174,8 @@ const resolveReturnArgumentType = (
 					resolveCallType,
 					wordSize,
 					objectTypes,
+					ast,
+					resolveImportedFunction,
 				),
 				resolveReturnArgumentType(
 					node.alternate,
@@ -164,6 +183,8 @@ const resolveReturnArgumentType = (
 					resolveCallType,
 					wordSize,
 					objectTypes,
+					ast,
+					resolveImportedFunction,
 				),
 			].filter(Boolean);
 			const merged = mergeReturnTypes(types);
@@ -182,6 +203,7 @@ const collectReturnTypes = (
 	ast,
 	returns,
 	objectTypes,
+	resolveImportedFunction,
 ) => {
 	const visit = (current) => {
 		if (!current) {
@@ -200,6 +222,8 @@ const collectReturnTypes = (
 				resolveCallType,
 				wordSize,
 				objectTypes,
+				ast,
+				resolveImportedFunction,
 			);
 			if (type) {
 				returns.push({
@@ -244,6 +268,7 @@ export const inferFunctionReturnType = (
 	wordSize,
 	ast,
 	objectTypes,
+	resolveImportedFunction = null,
 ) => {
 	const returns = [];
 	collectReturnTypes(
@@ -254,6 +279,7 @@ export const inferFunctionReturnType = (
 		ast,
 		returns,
 		objectTypes,
+		resolveImportedFunction,
 	);
 	const types = returns.map((entry) => entry.type);
 	return { ...mergeReturnTypes(types), returns };
