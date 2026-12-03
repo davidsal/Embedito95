@@ -335,12 +335,50 @@ const buildReport = () => {
 			],
 			libraries: IMPORT_LIBRARIES,
 		},
+		{
+			description:
+				"a named type with fields accepts a matching function reference",
+			body: [
+				"type Accumulator = {",
+				"    total: i16",
+				"    add: (value: i16) => i16",
+				"}",
+				"const first = (value: i16): i16 => { return value }",
+				"const second = (value: i16): i16 => { return value }",
+				"const setup = () => {}",
+				"const main = () => {",
+				"    setup()",
+				"    const accumulator: Accumulator = { total: 0, add: first }",
+				"    accumulator.add = second",
+				"}",
+				"main()",
+			],
+		},
+		{
+			description:
+				"a named type with fields rejects a different function signature",
+			body: [
+				"type Accumulator = {",
+				"    total: i16",
+				"    add: (value: i16) => i16",
+				"}",
+				"const first = (value: i16): i16 => { return value }",
+				"const second = (value: u8): i16 => { return value }",
+				"const setup = () => {}",
+				"const main = () => {",
+				"    setup()",
+				"    const accumulator: Accumulator = { total: 0, add: first }",
+				"    accumulator.add = second",
+				"}",
+				"main()",
+			],
+		},
 	];
 
 	const header = [
-		"// A function field of an anonymous shape or a local method-only type (a",
-		"// callback record) is a C function pointer, so reassigning it must match the",
-		"// expected signature exactly: parameter count, parameter types and return",
+		"// A function field of an anonymous shape, a local callback record, or a named",
+		"// type with data fields is a C function pointer, so reassigning it must match",
+		"// the expected signature exactly: parameter count, parameter types and return",
 		"// type (void included). Library methods still report methodAssignment and are",
 		"// not validated as writable slots.",
 		"",

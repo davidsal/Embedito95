@@ -3,6 +3,8 @@ import { ERROR_CODE } from "./constants.js";
 const DIAG_MESSAGES = {
 	[ERROR_CODE.unexpectedToken]: "Expected {expected} but found {found}",
 	[ERROR_CODE.unexpectedEof]: "Unexpected end of file",
+	[ERROR_CODE.typeMemberBodyNotSupported]:
+		"A 'type' only declares fields and function signatures ('name: (args) => ReturnType'); move the logic into a free function or a closure factory.",
 	[ERROR_CODE.unsupportedType]: "Type {type} is not supported by this platform",
 	[ERROR_CODE.reservedName]: "{name} is a reserved function name",
 	[ERROR_CODE.unexpectedExpression]: "Unexpected expression '{name}'",
@@ -153,7 +155,7 @@ const DIAG_MESSAGES = {
 	[ERROR_CODE.objectTypeMismatch]:
 		"Object literal does not match type '{type}': '{detail}'.",
 	[ERROR_CODE.methodOnlyObjectLiteral]:
-		"Type '{type}' has methods but no data fields, so an inline method for '{method}' must be a plain function that does not capture local state. Reference a named function, drop the captured state, or build the object with a factory.",
+		"Inline function for '{method}' of type '{type}' cannot capture local state: a type stores its methods as plain function pointers. Reference a named function, drop the captured state, or build the object with a closure factory.",
 	[ERROR_CODE.capturedFieldAccess]:
 		"Field '{field}' of type '{type}' is captured by the closure, so it is private and cannot be accessed from outside.",
 	[ERROR_CODE.callbackCapturesLocalState]:

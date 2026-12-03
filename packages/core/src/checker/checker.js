@@ -4,6 +4,7 @@ import { checkCapturedFieldAccess } from "./captured-field-checks.js";
 import {
 	collectClosureCapturedFields,
 	collectClosureCapturedFieldTypes,
+	collectClosureFactories,
 } from "./closure-analysis.js";
 import { checkClosureUsage } from "./closure-checks.js";
 import { buildCheckContext } from "./context.js";
@@ -191,6 +192,7 @@ export const check = (ast, libs = {}) => {
 		objectTypes,
 		objectTypeNames,
 		localObjectTypeNames: new Set(),
+		closureStatefulTypeNames: new Set(),
 		variableTypes,
 		resolveCallType,
 		narrowingRegions,
@@ -223,12 +225,19 @@ export const check = (ast, libs = {}) => {
 	checkTopLevelDeclarations(state);
 	checkTypeArguments(state);
 
+	for (const factory of collectClosureFactories(ast, objectTypes)) {
+		if (Object.keys(objectTypes[factory.returnType]?.fields ?? {}).length > 0) {
+			state.closureStatefulTypeNames.add(factory.returnType);
+		}
+	}
+
 	for (const [typeName, capturedFieldTypes] of collectClosureCapturedFieldTypes(
 		ast,
 		objectTypes,
 	)) {
 		if (objectTypes[typeName]) {
 			objectTypes[typeName].capturedFieldTypes = capturedFieldTypes;
+			state.closureStatefulTypeNames.add(typeName);
 		}
 	}
 

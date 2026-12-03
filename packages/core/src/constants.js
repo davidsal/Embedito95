@@ -49,6 +49,7 @@ const ERROR_PREFIX = "error.";
 export const ERROR_CODE = {
 	unexpectedToken: `${ERROR_PREFIX}unexpectedToken`,
 	unexpectedEof: `${ERROR_PREFIX}unexpectedEof`,
+	typeMemberBodyNotSupported: `${ERROR_PREFIX}typeMemberBodyNotSupported`,
 	unsupportedType: `${ERROR_PREFIX}unsupportedType`,
 	reservedName: `${ERROR_PREFIX}reservedName`,
 	unexpectedExpression: `${ERROR_PREFIX}unexpectedExpression`,

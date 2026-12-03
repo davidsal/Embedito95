@@ -1543,9 +1543,9 @@ const checkSelfAndObjectFieldCastHover = async () => {
 	);
 	return [
 		expectEqual(
-			"LSP hover warns when `this.field` stores a wider value",
+			"LSP hover does not resolve a member through the implicit `this` receiver",
 			selfFieldHover,
-			"```e95\ncount: u8\n```\n\n⚠ `this.count` is `i16` and may lose its sign when stored as `u8`.",
+			null,
 		),
 		expectEqual(
 			"LSP hover warns when an object initializer stores a wider value",
@@ -2200,6 +2200,47 @@ const checkF64Availability = async (platformName) => {
 	return [availability, noFalsePositive, control];
 };
 
+const IMPLICIT_RECEIVER_HOVER_SOURCE = [
+	"type Counter = { count: u8, bump: (value: i16) => void }",
+	"const run = () => {",
+	"    let counter: Counter = { count: 0, bump: (value: i16) => { this.count = value } }",
+	"    const snapshot = this",
+	"}",
+].join("\n");
+
+const checkImplicitReceiverHoverIsEmpty = async () => {
+	const bareThisHover = await hoverInDocument(
+		DOCUMENT_URI,
+		IMPLICIT_RECEIVER_HOVER_SOURCE,
+		findPosition(
+			IMPLICIT_RECEIVER_HOVER_SOURCE,
+			"const snapshot = this",
+			"const snapshot = ".length,
+		),
+	);
+	const memberHover = await hoverInDocument(
+		DOCUMENT_URI,
+		IMPLICIT_RECEIVER_HOVER_SOURCE,
+		findPosition(
+			IMPLICIT_RECEIVER_HOVER_SOURCE,
+			"this.count = value",
+			"this.".length,
+		),
+	);
+	return [
+		expectEqual(
+			"LSP hover of a bare `this` resolves nothing",
+			bareThisHover,
+			null,
+		),
+		expectEqual(
+			"LSP hover of a `this.member` access does not resolve the self type",
+			memberHover,
+			null,
+		),
+	];
+};
+
 export const runLspHoverChecks = async () => {
 	return [
 		await checkLocalClosureHover(),
@@ -2262,6 +2303,7 @@ export const runLspHoverChecks = async () => {
 		...(await checkConstantIntegerFloatHover()),
 		...(await checkKnownValueRangeReasonHover()),
 		...(await checkSelfAndObjectFieldCastHover()),
+		...(await checkImplicitReceiverHoverIsEmpty()),
 		...(await checkAwaitArgumentCastHover()),
 		await checkAsyncFunctionHover(),
 		await checkAsyncTaskVariableHover(),

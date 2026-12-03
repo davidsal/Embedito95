@@ -406,6 +406,73 @@ const checkTemplateClosedAccessCompletions = () => {
 	];
 };
 
+// `this` has no implicit receiver in e95, so a `this.` access inside an object
+// literal, a closure or a factory must not offer the members of the self type.
+const IMPLICIT_RECEIVER_COMPLETION_SOURCES = [
+	{
+		description: "inside an object literal function",
+		source: [
+			"type Counter = { count: i16, read: () => i16 }",
+			"const makeCounter = (): Counter => {",
+			"    return { count: 0, read: (): i16 => { return this. } }",
+			"}",
+		].join("\n"),
+		line: 2,
+		character: "    return { count: 0, read: (): i16 => { return this.".length,
+	},
+	{
+		description: "inside a closure body",
+		source: [
+			"type Counter = { count: i16 }",
+			"const read = (counter: Counter): i16 => {",
+			"    return this.",
+			"}",
+		].join("\n"),
+		line: 2,
+		character: "    return this.".length,
+	},
+];
+
+const checkImplicitReceiverCompletionsAreEmpty = () => {
+	return IMPLICIT_RECEIVER_COMPLETION_SOURCES.map(
+		({ description, source, line, character }) => {
+			const completions = resolveCompletionsAt(
+				DOCUMENT_URI,
+				source,
+				line,
+				character,
+			);
+			return expectEqual(
+				`LSP completions after 'this.' ${description} are empty`,
+				completions.length,
+				0,
+			);
+		},
+	);
+};
+
+const MODULE_DECLARATION_COMPLETION_SOURCE = [
+	"const paint = () => {}",
+	"const makeScreen = () => {",
+	"    const screen = { draw: () => { pai } }",
+	"    return screen",
+	"}",
+].join("\n");
+
+const checkModuleDeclarationCompletionsInsideClosure = () => {
+	const completions = resolveCompletionsAt(
+		DOCUMENT_URI,
+		MODULE_DECLARATION_COMPLETION_SOURCE,
+		2,
+		"    const screen = { draw: () => { pai".length,
+	);
+	return expectEqual(
+		"LSP completions inside an object literal function still offer module declarations",
+		hasLabel(completions, "paint"),
+		true,
+	);
+};
+
 export const runLspCompletionChecks = () => {
 	return [
 		...checkEepromBlockCompletions(),
@@ -419,5 +486,7 @@ export const runLspCompletionChecks = () => {
 		...checkTemplateMemberCompletions(),
 		...checkTemplateInterpolationPrefixCompletions(),
 		...checkTemplateClosedAccessCompletions(),
+		...checkImplicitReceiverCompletionsAreEmpty(),
+		checkModuleDeclarationCompletionsInsideClosure(),
 	];
 };

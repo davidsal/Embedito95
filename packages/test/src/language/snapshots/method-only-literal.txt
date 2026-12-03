@@ -1,9 +1,10 @@
-// A method-only type (methods, no data fields) is a callback record: its
-// value struct holds function POINTERS. An inline method is allowed when it
-// captures no enclosing state (it lowers to a captureless function); a method
-// that captures a local would need a closure and must emit
-// error.methodOnlyObjectLiteral. Referencing a named function, adding a data
-// field, or building the object with a factory must not error.
+// A named type stores its methods as function POINTERS: a callback record
+// (methods, no data fields), a plain signature-only type, or one that also
+// declares data fields. An inline method is allowed when it captures no
+// enclosing state (it lowers to a captureless function); a method that
+// captures a local needs a closure factory and must emit
+// error.methodOnlyObjectLiteral. Referencing a named function or building the
+// object with a factory must not error.
 // method-only type built from a STATELESS inline literal -> ok (captureless function)
 methodOnlyObjectLiteral: no
 
@@ -13,8 +14,11 @@ methodOnlyObjectLiteral: yes
 // method-only type built from named function references -> ok (callback record)
 methodOnlyObjectLiteral: no
 
-// type WITH a field plus an inline method literal -> ok (shared handle)
+// type WITH fields plus a CAPTURELESS inline function -> ok (function-pointer member)
 methodOnlyObjectLiteral: no
+
+// type WITH fields plus a CAPTURING inline function -> methodOnlyObjectLiteral error
+methodOnlyObjectLiteral: yes
 
 // method-only type built by a FACTORY with inline methods -> ok (closure)
 methodOnlyObjectLiteral: no

@@ -99,15 +99,55 @@ const buildReport = () => {
 				"main()",
 			],
 		},
+		{
+			description:
+				"reassign a named type with fields method slot -> ok (function-pointer member)",
+			body: [
+				"type Accumulator = {",
+				"    total: i16",
+				"    add: (value: i16) => i16",
+				"}",
+				"const first = (value: i16): i16 => { return value }",
+				"const second = (value: i16): i16 => { return value }",
+				"const setup = () => {}",
+				"const main = () => {",
+				"    const accumulator: Accumulator = { total: 0, add: first }",
+				"    accumulator.add = second",
+				"}",
+				"setup()",
+				"main()",
+			],
+		},
+		{
+			description:
+				"reassign a stateful closure method -> methodAssignment error",
+			body: [
+				"type Counter = {",
+				"    increment: () => void",
+				"}",
+				"const makeCounter = (): Counter => {",
+				"    let count: i16 = 0",
+				"    return { increment: () => { count = count + 1 } }",
+				"}",
+				"const setup = () => {}",
+				"const main = () => {",
+				"    const counter = makeCounter()",
+				"    counter.increment = () => {}",
+				"}",
+				"setup()",
+				"main()",
+			],
+		},
 	];
 
 	const header = [
-		"// Methods of a closure compile to C++ free functions over the shared",
+		"// Methods of a stateful closure compile to C++ free functions over the shared",
 		"// `Object<T>` handle; there is no per-instance slot to overwrite (unlike TS),",
 		"// so assigning to one must emit error.methodAssignment. A LOCAL CALLBACK",
-		"// RECORD (0 fields, >=1 method) is the exception: its methods are",
-		"// function-pointer members, so reassigning the slot is allowed. Assigning a",
-		"// data-object FIELD, or a plain variable, must not error.",
+		"// RECORD (0 fields, >=1 method) and a named type with fields are the",
+		"// exception: their methods are function-pointer members, so reassigning the",
+		"// slot is allowed. Assigning a data-object FIELD, or a plain variable, must",
+		"// not error.",
 		"",
 	];
 

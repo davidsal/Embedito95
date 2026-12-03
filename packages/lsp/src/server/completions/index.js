@@ -17,7 +17,6 @@ import {
 	resolveImportExportsCompletions,
 	resolveLibraryNameCompletions,
 	resolveObjectLiteralMemberCompletions,
-	resolveThisMemberCompletions,
 	resolveTypeCompletions,
 } from "./steps.js";
 
@@ -140,7 +139,6 @@ export const onCompletion = (requestParameters, documents, platform) => {
 		resolveObjectLiteralMemberCompletions,
 		resolveTypeCompletions,
 		resolveCallArgumentCompletions,
-		resolveThisMemberCompletions,
 		resolveDotMemberCompletions,
 		resolveDotPartialCompletions,
 	]) {

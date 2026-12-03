@@ -1,0 +1,33 @@
+import { getSerial, Serial } from '@embedito95/serial'
+
+const serial = getSerial(Serial.1)
+
+// A named type declares fields and function signatures only. A function member
+// is a function-pointer slot, so `p.add(...)` calls through the handle exactly
+// like an anonymous object's function field; its logic lives outside the type.
+type Accumulator = {
+    total: i16
+    add: (value: i16) => i16
+}
+
+const addOne = (value: i16): i16 => {
+    return value + 1
+}
+
+const setup = () => {
+    serial.initialize(9600)
+}
+
+const main = () => {
+    setup()
+
+    // A named function reference fills the slot.
+    const named: Accumulator = { total: 3, add: addOne }
+    serial.sendLine(named.add(2))
+
+    // A captureless inline function lowers to a plain lambda in the slot.
+    const doubler: Accumulator = { total: 10, add: (value: i16): i16 => { return value * 2 } }
+    serial.sendLine(doubler.add(5))
+}
+
+main()

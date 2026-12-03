@@ -31,6 +31,7 @@ import { listStringMutationSnapshots } from "./src/language/generate-string-muta
 import { listSwitchExhaustivenessSnapshots } from "./src/language/generate-switch-exhaustiveness.mjs";
 import { listThisUsageSnapshots } from "./src/language/generate-this-usage.mjs";
 import { listTimerLibrarySnapshots } from "./src/language/generate-timer-library.mjs";
+import { listTypeMemberBodySnapshots } from "./src/language/generate-type-member-body.mjs";
 import { listTypeTableSnapshots } from "./src/language/generate-type-table.mjs";
 import { listUnusedDeclarationSnapshots } from "./src/language/generate-unused-declarations.mjs";
 import { listVariableScopingSnapshots } from "./src/language/generate-variable-scoping.mjs";
@@ -38,6 +39,7 @@ import { listVariableScopingSnapshots } from "./src/language/generate-variable-s
 export const listLanguageSnapshots = () => {
 	return [
 		...listTypeTableSnapshots(),
+		...listTypeMemberBodySnapshots(),
 		...listAnonymousObjectFunctionSnapshots(),
 		...listArbitraryUnionSnapshots(),
 		...listFunctionReturnTypeSnapshots(),

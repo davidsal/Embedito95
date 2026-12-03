@@ -1,0 +1,101 @@
+// A `type` only declares fields and function signatures; it never carries
+// bodies or logic. A body after a field/function signature is reported once
+// as error.typeMemberBodyNotSupported and recovered (no unexpected-token
+// cascade), so the rest of the declaration can still be checked.
+// a function body without a return type reports ONE actionable diagnostic
+diagnostics (1):
+- error error.typeMemberBodyNotSupported @ 2:26: A 'type' only declares fields and function signatures ('name: (args) => ReturnType'); move the logic into a free function or a closure factory.
+
+// a function body after a return type reports ONE diagnostic and recovers
+diagnostics (1):
+- error error.typeMemberBodyNotSupported @ 3:34: A 'type' only declares fields and function signatures ('name: (args) => ReturnType'); move the logic into a free function or a closure factory.
+
+// an expression after a field signature reports ONE diagnostic
+diagnostics (1):
+- error error.typeMemberBodyNotSupported @ 2:16: A 'type' only declares fields and function signatures ('name: (args) => ReturnType'); move the logic into a free function or a closure factory.
+
+// an expression before a following member keeps that member and reports ONE diagnostic
+diagnostics (1):
+- error error.typeMemberBodyNotSupported @ 2:16: A 'type' only declares fields and function signatures ('name: (args) => ReturnType'); move the logic into a free function or a closure factory.
+members: value,next
+
+// a multi-line parenthesized expression keeps the following member and statement with ONE diagnostic
+diagnostics (1):
+- error error.typeMemberBodyNotSupported @ 2:16: A 'type' only declares fields and function signatures ('name: (args) => ReturnType'); move the logic into a free function or a closure factory.
+members: value,next
+
+// an expression followed by a comma keeps both members and reports ONE diagnostic
+diagnostics (1):
+- error error.typeMemberBodyNotSupported @ 2:16: A 'type' only declares fields and function signatures ('name: (args) => ReturnType'); move the logic into a free function or a closure factory.
+members: value,next
+
+// an expression without a separator swallows the next member on the same line and reports ONE diagnostic
+diagnostics (1):
+- error error.typeMemberBodyNotSupported @ 2:16: A 'type' only declares fields and function signatures ('name: (args) => ReturnType'); move the logic into a free function or a closure factory.
+members: value
+
+// an unclosed '(' before the type's closing brace keeps the next member and the rest of the module with ONE diagnostic
+diagnostics (1):
+- error error.typeMemberBodyNotSupported @ 2:16: A 'type' only declares fields and function signatures ('name: (args) => ReturnType'); move the logic into a free function or a closure factory.
+members: value,next
+body: TypeDeclaration(Bad) -> VariableDeclaration(consume) -> VariableDeclaration(setup) -> VariableDeclaration(main) -> ExpressionStatement
+
+// an extra ')' after a field expression reports ONE diagnostic without a cascade
+diagnostics (1):
+- error error.typeMemberBodyNotSupported @ 2:16: A 'type' only declares fields and function signatures ('name: (args) => ReturnType'); move the logic into a free function or a closure factory.
+members: value,next
+body: TypeDeclaration(Bad) -> VariableDeclaration(consume) -> VariableDeclaration(setup) -> VariableDeclaration(main) -> ExpressionStatement
+
+// an unclosed '[' before the type's closing brace keeps the next member and the rest of the module with ONE diagnostic
+diagnostics (1):
+- error error.typeMemberBodyNotSupported @ 2:16: A 'type' only declares fields and function signatures ('name: (args) => ReturnType'); move the logic into a free function or a closure factory.
+members: value,next
+body: TypeDeclaration(Bad) -> VariableDeclaration(consume) -> VariableDeclaration(setup) -> VariableDeclaration(main) -> ExpressionStatement
+
+// nested delimiters '([{}])' are skipped as one expression with ONE diagnostic
+diagnostics (1):
+- error error.typeMemberBodyNotSupported @ 2:16: A 'type' only declares fields and function signatures ('name: (args) => ReturnType'); move the logic into a free function or a closure factory.
+members: value,next
+body: TypeDeclaration(Bad) -> VariableDeclaration(consume) -> VariableDeclaration(setup) -> VariableDeclaration(main) -> ExpressionStatement
+
+// a nested '{' inside an open '(' leaves the type's structural '}' and keeps the following statement with ONE diagnostic
+diagnostics (1):
+- error error.typeMemberBodyNotSupported @ 2:16: A 'type' only declares fields and function signatures ('name: (args) => ReturnType'); move the logic into a free function or a closure factory.
+members: value
+body: TypeDeclaration(Bad) -> VariableDeclaration(after) -> VariableDeclaration(consume) -> VariableDeclaration(setup) -> VariableDeclaration(main) -> ExpressionStatement
+
+// a mismatched '(]' keeps the next member and the following statement with ONE diagnostic
+diagnostics (1):
+- error error.typeMemberBodyNotSupported @ 2:16: A 'type' only declares fields and function signatures ('name: (args) => ReturnType'); move the logic into a free function or a closure factory.
+members: value,next
+body: TypeDeclaration(Bad) -> VariableDeclaration(consume) -> VariableDeclaration(setup) -> VariableDeclaration(main) -> ExpressionStatement
+
+// a mismatched '[)' keeps the next member and the following statement with ONE diagnostic
+diagnostics (1):
+- error error.typeMemberBodyNotSupported @ 2:16: A 'type' only declares fields and function signatures ('name: (args) => ReturnType'); move the logic into a free function or a closure factory.
+members: value,next
+body: TypeDeclaration(Bad) -> VariableDeclaration(consume) -> VariableDeclaration(setup) -> VariableDeclaration(main) -> ExpressionStatement
+
+// a later orphan ')' does not make the lookahead swallow the structural '}' (ONE diagnostic, module kept)
+diagnostics (1):
+- error error.typeMemberBodyNotSupported @ 2:16: A 'type' only declares fields and function signatures ('name: (args) => ReturnType'); move the logic into a free function or a closure factory.
+members: value
+body: TypeDeclaration(Bad) -> VariableDeclaration(setup) -> VariableDeclaration(main) -> ExpressionStatement -> ExpressionStatement
+
+// a later 'const value = 1)' orphan does not make the lookahead swallow the structural '}' (ONE diagnostic, module kept)
+diagnostics (1):
+- error error.typeMemberBodyNotSupported @ 2:16: A 'type' only declares fields and function signatures ('name: (args) => ReturnType'); move the logic into a free function or a closure factory.
+members: value
+body: TypeDeclaration(Bad) -> VariableDeclaration(value) -> ExpressionStatement -> VariableDeclaration(consume) -> VariableDeclaration(setup) -> VariableDeclaration(main) -> ExpressionStatement
+
+// an identifier starting the next line ('main()') ends the lookahead instead of swallowing the structural '}' (ONE diagnostic, no unexpectedEof, Type and main() kept)
+diagnostics (1):
+- error error.typeMemberBodyNotSupported @ 2:16: A 'type' only declares fields and function signatures ('name: (args) => ReturnType'); move the logic into a free function or a closure factory.
+members: value
+body: TypeDeclaration(Bad) -> ExpressionStatement -> ExpressionStatement
+
+// a trailing lambda with an inner 'return' does not cut the lookahead (ONE diagnostic, next member kept)
+diagnostics (1):
+- error error.typeMemberBodyNotSupported @ 2:16: A 'type' only declares fields and function signatures ('name: (args) => ReturnType'); move the logic into a free function or a closure factory.
+members: value,next
+body: TypeDeclaration(Bad) -> VariableDeclaration(consume) -> VariableDeclaration(setup) -> VariableDeclaration(main) -> ExpressionStatement

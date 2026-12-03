@@ -12,7 +12,6 @@ import {
 	describeSignature,
 	NOT_A_FUNCTION_DETAIL,
 } from "./function-signature.js";
-import { isMethodOnlyType } from "./object-method-validation.js";
 import { decodeFunctionType, resolveObjectFieldType } from "./object-shapes.js";
 import {
 	checkCastTargetType,
@@ -119,14 +118,26 @@ const handleVariableDeclaration = (state, node) => {
 	);
 };
 
-// Rejects assigning to a name that is a METHOD of the receiver's type. A closure
-// lowers to C++ free functions over the shared `Object<T>` handle, so there is no
-// per-instance slot to overwrite. The exception is a LOCAL CALLBACK RECORD (a
-// type declared in this file with 0 fields and >=1 method): it lowers to a handle
-// whose methods ARE function-pointer members of the struct, so the slot is real
-// and reassigning it (`h.onEvent = f`) has TS semantics. A library method-only
-// type (e.g. `SpiBus`, a hand-written class) is NOT local and keeps the error:
-// its methods are member functions with no writable slot.
+// A local named type whose methods are function-pointer MEMBERS (a writable
+// slot): a callback record, a plain type that only declares signatures, or a
+// stateless closure factory. A stateful closure keeps its methods as free
+// functions over `Object<T>`, so it has no slot to overwrite.
+const hasFunctionPointerMethodSlot = (state, receiverType) => {
+	const typeInfo = state.objectTypes?.[receiverType];
+	if (!state.localObjectTypeNames?.has(receiverType)) {
+		return false;
+	}
+	if (Object.keys(typeInfo?.methods ?? {}).length === 0) {
+		return false;
+	}
+	return !state.closureStatefulTypeNames?.has(receiverType);
+};
+
+// Rejects assigning to a name that is a METHOD of the receiver's type when that
+// method is a free function (a stateful closure or a library class): there is no
+// per-instance slot to overwrite. A local type whose methods are
+// function-pointer MEMBERS has a real slot, so reassigning it has TS semantics
+// and is validated by `checkFunctionFieldAssignment`.
 const checkMethodAssignment = (state, node) => {
 	if (node.type !== AST_NODE.assignmentExpression) {
 		return;
@@ -150,9 +161,7 @@ const checkMethodAssignment = (state, node) => {
 	if (!typeInfo?.methods?.[methodName]) {
 		return;
 	}
-	const isLocalCallbackRecord =
-		state.localObjectTypeNames?.has(receiverType) && isMethodOnlyType(typeInfo);
-	if (isLocalCallbackRecord) {
+	if (hasFunctionPointerMethodSlot(state, receiverType)) {
 		return;
 	}
 	state.errors.push(
@@ -221,9 +230,7 @@ const resolveExpectedFunctionFieldSignature = (
 		};
 	}
 	const typeInfo = state.objectTypes?.[receiverType];
-	const isLocalCallbackRecord =
-		state.localObjectTypeNames?.has(receiverType) && isMethodOnlyType(typeInfo);
-	if (!isLocalCallbackRecord) {
+	if (!hasFunctionPointerMethodSlot(state, receiverType)) {
 		return null;
 	}
 	const method = typeInfo?.methods?.[methodName];

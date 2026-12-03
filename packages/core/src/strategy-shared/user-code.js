@@ -7,7 +7,7 @@ import {
 	renderSharedObjectMethod,
 } from "./classes.js";
 import { renderParameterDeclaration } from "./function-pointer.js";
-import { hasDataFields } from "./object-info.js";
+import { hasDataFields, hasFunctionPointerMethods } from "./object-info.js";
 import { collectObjectMethods, renderObjectMethod } from "./object-methods.js";
 import { renderFunctionBody } from "./statements.js";
 
@@ -106,17 +106,15 @@ const renderObjectMethods = (ast, objectTypes, renderContext, closureTypes) => {
 		if (closureTypes.has(typeName)) {
 			continue;
 		}
-		// A handle type's methods are free functions over `Object<T> &self`; they
-		// can call each other in any order, so they need prototypes (a value
-		// struct's methods keep member calls and need none). A CALLBACK RECORD
-		// handle (0 fields, >=1 method) is the exception: its methods are
-		// function-pointer members of the struct, not free functions.
-		const isHandle = Boolean(renderContext.isObjectHandle?.(typeName));
-		const isCallbackRecord =
-			isHandle && !hasDataFields(objectTypes?.[typeName]);
-		if (isCallbackRecord) {
+		// A handle type whose methods are function-pointer members (a callback
+		// record, or a plain type that only declares signatures) needs no free
+		// functions: the implementation lives in the literal's slots. A stateful
+		// closure is skipped earlier (its methods are rendered as free functions
+		// over `Object<T>`), and a non-handle value struct's methods are slots too.
+		if (hasFunctionPointerMethods(objectTypes?.[typeName])) {
 			continue;
 		}
+		const isHandle = Boolean(renderContext.isObjectHandle?.(typeName));
 		for (const [methodName, functionExpression] of methods) {
 			const rendered = renderObjectMethod(
 				typeName,

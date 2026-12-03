@@ -8,7 +8,7 @@ import {
 import { AST_NODE } from "../constants.js";
 import { optionalName } from "./c-types.js";
 import { renderExpression } from "./expression.js";
-import { hasDataFields } from "./object-info.js";
+import { hasFunctionPointerMethods } from "./object-info.js";
 import {
 	renderOptionalNull,
 	renderOptionalZero,
@@ -25,23 +25,18 @@ const getObjectStorageFields = (context, type) => {
 	);
 };
 
-// Storage members in the order the struct declares them. A named non-handle
-// object may also carry function-pointer members (declared with method syntax,
-// emitted as `ret (*name)(...)`), so they take part in literal initialization
-// too (e.g. `_AsyncHandlers`). A HANDLE type with data fields stores only its
-// fields: its methods are free functions over `Object<T>` and never live in the
-// struct. A CALLBACK RECORD handle (0 fields, >=1 method) is the exception: its
-// methods ARE function-pointer members, so they are initialized from the literal.
+// Storage members in the order the struct declares them. A named type stores
+// function-pointer members for its declared methods unless it is a stateful
+// closure (whose methods are free functions over `Object<T> &self`). A HANDLE
+// type with data fields stores its data fields plus those function-pointer
+// slots; a callback record stores only the slots. A stateful closure handle
+// stores only its captured fields.
 const getObjectStorageMembers = (context, type) => {
 	const info = context.objectTypes?.[type];
 	if (info) {
 		const fields = info.fields ?? {};
-		if (context.isObjectHandle?.(type)) {
-			return hasDataFields(info)
-				? fields
-				: { ...fields, ...(info.methods ?? {}) };
-		}
-		return { ...fields, ...(info.methods ?? {}) };
+		const methods = hasFunctionPointerMethods(info) ? (info.methods ?? {}) : {};
+		return { ...fields, ...methods };
 	}
 	return isObjectShapeType(type) ? (decodeObjectShape(type) ?? {}) : {};
 };

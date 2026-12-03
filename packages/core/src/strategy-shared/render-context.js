@@ -10,7 +10,7 @@ import {
 import { ENUM_C_TYPE_PREFIX, OBJECT_TYPE } from "../constants.js";
 import { resolveAnonymousObjectTypeName } from "./anonymous-type-names.js";
 import { dataTypeToCType, NULL_ONLY_C_TYPE, optionalName } from "./c-types.js";
-import { hasDataFields } from "./object-info.js";
+import { usesFreeObjectMethods } from "./object-info.js";
 
 const wrapObjectHandle = (isObjectHandleKey, key, valueCType) => {
 	return isObjectHandleKey?.(key)
@@ -47,10 +47,9 @@ const resolveObjectStorageCType = (
 
 // True when `typeName`'s methods are emitted as FREE functions over an
 // `Object<T> &self` handle (so `obj.method(args)` becomes `method(obj, args)`):
-// a shared closure, a library-shared closure, or a plain named handle type with
-// fields AND methods. A callback record (0 fields, >=1 method) is a handle too,
-// but its methods are function-pointer MEMBERS, so it keeps real member calls; a
-// class-form closure (or a value struct) does as well.
+// only a stateful shared closure (captured fields) still does that. A callback
+// record, a plain named type with function signatures, and a library callback
+// record keep function-pointer MEMBER calls; a class-form closure does too.
 const resolveUsesFreeObjectMethods = (
 	typeName,
 	objectTypes,
@@ -65,9 +64,7 @@ const resolveUsesFreeObjectMethods = (
 		return false;
 	}
 	return Boolean(
-		objectHandlePredicate?.(typeName) &&
-			hasDataFields(info) &&
-			Object.keys(info.methods ?? {}).length !== 0,
+		objectHandlePredicate?.(typeName) && usesFreeObjectMethods(info),
 	);
 };
 

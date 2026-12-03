@@ -1,7 +1,6 @@
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-	AST_NODE,
 	collectImportAliases,
 	collectNullNarrowing,
 	loadProjectEngine,
@@ -17,7 +16,6 @@ import {
 } from "../shared/libraries.js";
 import { buildProjectTypeInference } from "../shared/type-inference.js";
 import {
-	findEnclosingSelfType,
 	findIdentifierAt,
 	findLiteralAt,
 	findObjectPropertyKeyAt,
@@ -167,14 +165,6 @@ const collectContextCastWarnings = (context) => {
 };
 
 const resolveMemberObjectType = (context, memberReceiver) => {
-	if (memberReceiver?.type === AST_NODE.thisExpression) {
-		return findEnclosingSelfType(
-			context.syntaxTree,
-			context.line,
-			context.column,
-			context.objectTypes,
-		);
-	}
 	return resolveReceiverType(
 		memberReceiver,
 		context.resolveNameType,
