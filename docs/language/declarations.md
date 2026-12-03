@@ -65,10 +65,25 @@ const config: SensorConfig = { pin: 3, label: "dht22" }
 ```
 
 - Missing required fields are an error; optional fields may be omitted.
-- Objects are heap-backed handles that share storage when copied.
-- A `type` declares only fields and function-typed members (callback records);
-  it never contains method bodies. Behavior is written as free functions that
-  receive the handle:
+- Objects are heap-backed handles that share storage when copied. An untyped
+  literal with function fields, with or without data fields, is materialized as a
+  by-value struct instead of a handle; untyped literals without function fields
+  and nominal `type`s stay reference-counted handles (`Object<T>`).
+- A `type` declares only data fields and function signatures; it never contains
+  method bodies, logic or code. A **callback record** - an untyped function-only
+  literal, or a nominal `type` with no captured state (0 data fields and at
+  least one method) - stores its methods as function-pointer fields with no
+  implicit receiver: a call passes every argument explicitly and there is no
+  `this`. A nominal `type` with only signatures whose methods capture state
+  through a closure factory is different: its methods lower to free functions
+  over the `Object<T>` handle (`self`), because the captured state lives in the
+  handle. e95 still never writes `this`; a `.method()` call lowers to that free
+  function with the handle. A closure with captured state follows the same rule
+  even when it is exported from a library: it still lowers to free functions
+  over `Object<T>& self`, exactly like a local closure. Only **native library
+  handles** - those backed by native C++ class metadata rather than by this
+  closure model - keep `.method()` through that native metadata.
+- Public data is mutated with a free function that receives the handle:
 
 ```e95
 type Counter = {
@@ -83,16 +98,59 @@ const counter: Counter = { value: 0 }
 increment(counter)
 ```
 
-- Function-typed members describe callbacks. A literal stores named functions
-  in its slots:
+- A function-typed member is a plain function-pointer field. A literal stores a
+  named function or an inline arrow in the slot, and calling it passes the
+  arguments explicitly:
 
 ```e95
 type Handler = {
     onEvent: (value: i16) => void
 }
 
+const handleEvent = (value: i16) => {
+    if (value == 0) {
+        return
+    }
+}
+
 const handler: Handler = { onEvent: handleEvent }
+handler.onEvent(42)
 ```
+
+For private mutable state use a closure factory; see [Closures](#closures).
+Anonymous object literals without a declared `type` may carry data and
+functions too; see [Anonymous objects](#anonymous-objects).
+
+### Anonymous objects
+
+An object literal without a declared `type` gets an inferred shape. It can hold
+data fields and function fields, either referenced by name or written inline.
+A function field calls through a pointer, so it receives only the arguments you
+pass: it cannot read or mutate the state of the object that holds it, because
+there is no `this`. It also cannot capture local state
+(`anonymousObjectFunctionCapture`). A function field may use its own parameters,
+module-level values and built-ins. Its signature is fixed: it can be reassigned
+to another function with the same signature, but a function with a different
+signature is rejected (`functionFieldSignatureMismatch`).
+
+```e95
+const format = (value: i16): string => {
+    if (value == 0) {
+        return "zero"
+    }
+    return "non-zero"
+}
+
+const widget = { value: 5, format: format }
+
+const main = () => {
+    widget.format(widget.value)
+}
+```
+
+The state lives in `widget` and `format` only sees the value handed to it as an
+argument. To keep private mutable state, use a [closure factory](#closures)
+instead.
 
 ## Enums
 
@@ -117,8 +175,10 @@ enum Level {
 
 ## Closures
 
-A closure is created by a factory that returns an object literal whose methods
-capture the factory's locals:
+A closure factory returns an object literal whose function fields are inline
+arrows that capture the factory's locals. This is the only way to keep private
+mutable state: the state lives in the captured locals, not in the object that
+is returned.
 
 ```e95
 type Counter = {
@@ -140,8 +200,15 @@ const makeCounter = (): Counter => {
 }
 ```
 
-- Captured locals become fields of the returned object, so each call to
-  `makeCounter` gets independent state.
+- A stateful closure lowers to a shared `Object<T>` handle whose struct holds
+  the captured locals as fields, and each method lowers to a free function over
+  that handle (`Object<T> &self`). e95 code still writes `counter.increment()`;
+  the call site lowers to the free function with the handle, never to `this`.
+- Each call to `makeCounter` captures fresh locals, so every counter has
+  independent state.
+- A function field of a plain [anonymous object](#anonymous-objects) only
+  receives its explicit arguments and cannot reach that object's own state;
+  a captured local is what gives a function private mutable state.
 - A local closure can also be returned by reference as a property:
   `return { paint: paint }`.
 - Closure forms are restricted: a local closure outside a factory or a nested
