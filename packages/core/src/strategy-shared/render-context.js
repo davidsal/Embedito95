@@ -6,8 +6,9 @@ import {
 	NULL_TYPE,
 	parseArrayType,
 	resolveVisibleReferenceBinding,
+	walk,
 } from "../checker/index.js";
-import { ENUM_C_TYPE_PREFIX, OBJECT_TYPE } from "../constants.js";
+import { AST_NODE, ENUM_C_TYPE_PREFIX, OBJECT_TYPE } from "../constants.js";
 import { resolveAnonymousObjectTypeName } from "./anonymous-type-names.js";
 import { dataTypeToCType, NULL_ONLY_C_TYPE, optionalName } from "./c-types.js";
 import { usesFreeObjectMethods } from "./object-info.js";
@@ -68,6 +69,22 @@ const resolveUsesFreeObjectMethods = (
 	);
 };
 
+// Every identifier the program mentions (declarations, parameters, types,
+// references and imports). Hoisted inline functions are file-scope C++ symbols,
+// so their generated names must avoid colliding with any of these or two
+// definitions would share a name and fail to compile.
+const collectReservedNames = (ast) => {
+	const names = new Set();
+	walk(ast, {
+		enter: (node) => {
+			if (node.type === AST_NODE.identifier) {
+				names.add(node.name);
+			}
+		},
+	});
+	return names;
+};
+
 export const makeRenderContext = ({
 	ast,
 	sourceLines,
@@ -99,9 +116,19 @@ export const makeRenderContext = ({
 	libraryFreeMethodTypes = null,
 	resolveLibraryEnumMember = null,
 	renderFunctionExpression = null,
+	renderHoistedFunctionExpression = null,
 	float64Software = false,
 }) => {
 	let currentFunctionName = null;
+	// Inline functions of anonymous object literals are hoisted to named file-scope
+	// functions (a lambda returning a non-trivial type inside an aggregate ICEs
+	// avr-gcc 7.3 with -flto). The registry keeps the name/definition pairs so the
+	// emitter can print prototypes before the constants that reference them and
+	// definitions afterwards.
+	const hoistedFunctions = [];
+	const hoistedFunctionNameByNode = new WeakMap();
+	const reservedNames = collectReservedNames(ast);
+	let hoistedFunctionCounter = 0;
 	const resolveCType = (type) => {
 		const arrayType = parseArrayType(type);
 		if (arrayType) {
@@ -188,6 +215,22 @@ export const makeRenderContext = ({
 		anonymousObjectTypes,
 		closureFactoryTypes,
 		renderFunctionExpression,
+		renderHoistedFunctionExpression,
+		getHoistedFunctions: () => hoistedFunctions,
+		getHoistedFunctionName: (node) =>
+			hoistedFunctionNameByNode.get(node) ?? null,
+		createHoistedFunctionName: () => {
+			let name = `_e95AnonymousFunction${++hoistedFunctionCounter}`;
+			while (reservedNames.has(name)) {
+				name = `_e95AnonymousFunction${++hoistedFunctionCounter}`;
+			}
+			reservedNames.add(name);
+			return name;
+		},
+		registerHoistedFunction: (node, name, definition) => {
+			hoistedFunctionNameByNode.set(node, name);
+			hoistedFunctions.push({ name, definition });
+		},
 		getCurrentFunctionName: () => currentFunctionName,
 		setCurrentFunctionName: (name) => {
 			currentFunctionName = name;

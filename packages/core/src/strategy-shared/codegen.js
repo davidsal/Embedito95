@@ -27,7 +27,10 @@ import {
 } from "./object-ownership.js";
 import { renderConstantsAndArrays } from "./render-constants.js";
 import { makeRenderContext } from "./render-context.js";
-import { renderFunctionExpression } from "./statements.js";
+import {
+	renderFunctionExpression,
+	renderHoistedFunctionExpression,
+} from "./statements.js";
 import { renderUserCode } from "./user-code.js";
 
 const SOFTWARE_FLOAT64_MODE = "software";
@@ -166,6 +169,7 @@ export const generateCode = ({
 		libraryFreeMethodTypes,
 		resolveLibraryEnumMember: makeLibraryEnumMemberResolver(libraryModules),
 		renderFunctionExpression,
+		renderHoistedFunctionExpression,
 		float64Software: isSoftwareFloat64(platform),
 	});
 

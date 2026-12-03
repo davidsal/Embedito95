@@ -253,17 +253,14 @@ export const renderFunctionBody = (functionExpression, context) => {
 	return lines;
 };
 
-// Renders an inline callback-record method (`{ onEvent: (value) => {...} }`) as a
-// CAPTURELESS C++ lambda: it converts implicitly to the slot's function-pointer
-// type, so the struct shape is unchanged. The return type comes from the arrow
-// when annotated, otherwise from the declared method signature. The explicit
-// `-> ret` is required because C++ would otherwise deduce the PROMOTED type of
-// the return expression (e.g. `i16 + i16` -> `int`) and the lambda would not
-// convert to the expected `ret (*)(...)` slot.
-export const renderFunctionExpression = (
+// The parameters and return type of an inline function expression. The return
+// type comes from the arrow when annotated, otherwise from the declared method
+// signature; an explicit return type is required because C++ would otherwise
+// deduce the PROMOTED type of the return expression (e.g. `i16 + i16` -> `int`).
+const resolveInlineFunctionSignature = (
 	functionExpression,
 	context,
-	methodDefinition = null,
+	methodDefinition,
 ) => {
 	const params = (functionExpression.params ?? [])
 		.map((param) => {
@@ -275,11 +272,67 @@ export const renderFunctionExpression = (
 		methodDefinition?.returnType ??
 		decodeFunctionType(methodDefinition?.type)?.returnType ??
 		DATA_TYPE.void;
+	return { params, returnType };
+};
+
+const renderInlineFunctionBody = (functionExpression, context, returnType) => {
 	const savedReturnType = context.functionReturnType;
 	context.functionReturnType = returnType;
 	const body = renderFunctionBody(functionExpression, context)
 		.map((line) => (line ? `\t${line}` : ""))
 		.join("\n");
 	context.functionReturnType = savedReturnType;
+	return body;
+};
+
+// Renders an inline callback-record method (`{ onEvent: (value) => {...} }`) as a
+// CAPTURELESS C++ lambda: it converts implicitly to the slot's function-pointer
+// type, so the struct shape is unchanged.
+export const renderFunctionExpression = (
+	functionExpression,
+	context,
+	methodDefinition = null,
+) => {
+	const { params, returnType } = resolveInlineFunctionSignature(
+		functionExpression,
+		context,
+		methodDefinition,
+	);
+	const body = renderInlineFunctionBody(
+		functionExpression,
+		context,
+		returnType,
+	);
 	return `[](${params}) -> ${context.toCType(returnType)} {\n${body}\n}`;
+};
+
+// Hoists an inline function of an ANONYMOUS object literal to a named file-scope
+// function and returns its name, so the aggregate stores a plain function
+// pointer instead of a lambda. avr-gcc 7.3 (`-flto -Os`) hits an internal
+// compiler error on a lambda returning a non-trivial type inside an aggregate;
+// a named function avoids it and is equally valid C++11. The name is stable per
+// node so rendering the same literal twice reuses the same hoisted function.
+export const renderHoistedFunctionExpression = (
+	functionExpression,
+	context,
+	methodDefinition = null,
+) => {
+	const existingName = context.getHoistedFunctionName?.(functionExpression);
+	if (existingName) {
+		return existingName;
+	}
+	const name = context.createHoistedFunctionName();
+	const { params, returnType } = resolveInlineFunctionSignature(
+		functionExpression,
+		context,
+		methodDefinition,
+	);
+	const body = renderInlineFunctionBody(
+		functionExpression,
+		context,
+		returnType,
+	);
+	const definition = `${context.toCType(returnType)} ${name}(${params}) {\n${body}\n}`;
+	context.registerHoistedFunction(functionExpression, name, definition);
+	return name;
 };

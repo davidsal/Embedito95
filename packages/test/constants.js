@@ -222,6 +222,8 @@ export const ENTRY_POINT_UNIT_CHECKS_GROUP = "entry-point";
 export const FUNCTION_TYPE_PARSER_UNIT_CHECKS_GROUP = "function-type-parser";
 export const CLI_PROJECT_UNIT_CHECKS_GROUP = "cli-project";
 export const MONITOR_STATE_UNIT_CHECKS_GROUP = "monitor-state";
+export const ANONYMOUS_FUNCTION_HOIST_UNIT_CHECKS_GROUP =
+	"anonymous-function-hoist";
 export const TOOLING_UNIT_CHECKS_GROUP = "tooling";
 export const CYCLES_FLAG_UNIT_CHECKS_GROUP = "cycles-flag";
 export const CONFIG_INCLUDE_UNIT_CHECKS_GROUP = "config-include";

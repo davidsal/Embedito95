@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { UTF8 } from "embedito95-core";
+import { runAnonymousFunctionHoistChecks } from "./anonymous-function-hoist-checks.js";
 import { runAsyncIntermediateChecks } from "./async-intermediate-checks.js";
 import { runAsyncLocalChecks } from "./async-locals-checks.js";
 import { runAsyncTaskTypeChecks } from "./async-task-type-checks.js";
@@ -22,6 +23,7 @@ import { runCodegenLibraryPrototypeChecks } from "./codegen-library-prototype-ch
 import { runConfigIncludeChecks } from "./config-include-checks.js";
 import { runConsoleChecks } from "./console-checks.js";
 import {
+	ANONYMOUS_FUNCTION_HOIST_UNIT_CHECKS_GROUP,
 	ASYNC_INTERMEDIATE_UNIT_CHECKS_GROUP,
 	ASYNC_LOCAL_TYPES_UNIT_CHECKS_GROUP,
 	ASYNC_TASK_TYPE_UNIT_CHECKS_GROUP,
@@ -350,6 +352,13 @@ export const run = async () => {
 		codegenLibraryPrototypeResults,
 	);
 	collectMismatches(codegenLibraryPrototypeResults, mismatches);
+
+	const anonymousFunctionHoistResults = runAnonymousFunctionHoistChecks();
+	reportUnitChecks(
+		ANONYMOUS_FUNCTION_HOIST_UNIT_CHECKS_GROUP,
+		anonymousFunctionHoistResults,
+	);
+	collectMismatches(anonymousFunctionHoistResults, mismatches);
 
 	const shadowingCodegenResults = await runShadowingCodegenChecks();
 	reportUnitChecks(

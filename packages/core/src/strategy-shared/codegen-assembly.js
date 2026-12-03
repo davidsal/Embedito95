@@ -281,6 +281,14 @@ export const assembleMainParts = (
 	namespaceName = null,
 	cycles = true,
 ) => {
+	const hoistedFunctions = renderContext.getHoistedFunctions?.() ?? [];
+	// Hoisted inline functions live in the single translation unit of the main
+	// build (the `.ino`/main file), so they are `static`: internal linkage avoids
+	// ODR clashes with any same-named symbol and lets the compiler keep them local.
+	const hoistedDefinitions = hoistedFunctions.map(
+		(entry) => `static ${entry.definition}`,
+	);
+	const hoistedPrototypes = renderFunctionPrototypes(hoistedDefinitions);
 	const parts = [
 		includeSections,
 		...typeDeclarations,
@@ -292,9 +300,14 @@ export const assembleMainParts = (
 			cycles,
 		),
 		renderModuleConstantPrototypes(ast, userFunctions),
+		// Constants may store a hoisted function pointer in an anonymous literal,
+		// so their prototypes must be visible before the constant declarations and
+		// the definitions after the user functions (which they may call).
+		hoistedPrototypes,
 		constantDeclarations,
 		sharedFunctionPrototypes,
 		generateUserFunctions(userFunctions),
+		hoistedDefinitions.join("\n"),
 		mainGenerator(mainBody, indentBlock),
 		...(additionalParts ?? []),
 	];
@@ -317,6 +330,16 @@ export const buildSplitLibraryArtifacts = (
 	cycles = true,
 ) => {
 	const prototypes = renderFunctionPrototypes(userFunctions);
+	const hoistedFunctions = renderContext.getHoistedFunctions?.() ?? [];
+	// Split library: the definition lives in the `.cpp` and the prototype in the
+	// header, which another TU may include. `static` in the header would give each
+	// TU its own declaration without a definition, so the equivalent ODR-safe
+	// solution is external linkage INSIDE the library namespace (the header and
+	// source are both wrapped in `namespace <lib>`): a single definition in the
+	// `.cpp` and a non-static prototype in the header. Libraries never share a
+	// namespace, so this cannot clash across libraries.
+	const hoistedDefinitions = hoistedFunctions.map((entry) => entry.definition);
+	const hoistedPrototypes = renderFunctionPrototypes(hoistedDefinitions);
 	generated.libraryHeaderGlobal = [
 		engineIncludes ? `${CORE_MARKER}\n${engineIncludes}` : "",
 	]
@@ -335,10 +358,12 @@ export const buildSplitLibraryArtifacts = (
 	generated.libraryHeaderNamespace = [
 		renderProjectLibraryEnumTypedefs(ast, libraryEnumInfo),
 		...typeDeclarations,
-		// The module constants may reference user functions (`{ run: localFunction }`),
-		// so their prototypes must come first in the header or the initializer names
-		// an undeclared function.
+		// The module constants may reference user functions (`{ run: localFunction }`)
+		// or hoisted inline functions of an anonymous literal, so their prototypes
+		// must come first in the header or the initializer names an undeclared
+		// function.
 		prototypes,
+		hoistedPrototypes,
 		...(libraryGlobalsInSource ? [] : [constantDeclarations]),
 	]
 		.filter(Boolean)
@@ -346,6 +371,7 @@ export const buildSplitLibraryArtifacts = (
 	generated.librarySource = [
 		...(libraryGlobalsInSource ? [constantDeclarations] : []),
 		generateUserFunctions(userFunctions),
+		hoistedDefinitions.join("\n"),
 	]
 		.filter(Boolean)
 		.join("\n\n");

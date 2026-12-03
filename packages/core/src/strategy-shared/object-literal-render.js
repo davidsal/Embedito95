@@ -113,9 +113,22 @@ export const renderTypedObjectLiteral = (node, typeName, context, lines) => {
 	const providedValues = {};
 	for (const property of node.properties ?? []) {
 		if (property.value?.type === AST_NODE.functionExpression) {
-			// A callback-record method member: the inline arrow becomes a plain
-			// function (captureless lambda) stored in the function-pointer slot.
-			if (fields[property.key] && context.renderFunctionExpression) {
+			// An inline function of an ANONYMOUS shape is hoisted to a named
+			// file-scope function and the slot stores its pointer: a lambda inside
+			// the aggregate ICEs avr-gcc 7.3 (`-flto -Os`) when it returns a
+			// non-trivial type. A named type / callback record keeps the captureless
+			// lambda, which converts to its function-pointer slot.
+			if (
+				fields[property.key] &&
+				isObjectShapeType(typeName) &&
+				context.renderHoistedFunctionExpression
+			) {
+				providedValues[property.key] = context.renderHoistedFunctionExpression(
+					property.value,
+					context,
+					fields[property.key],
+				);
+			} else if (fields[property.key] && context.renderFunctionExpression) {
 				providedValues[property.key] = context.renderFunctionExpression(
 					property.value,
 					context,
