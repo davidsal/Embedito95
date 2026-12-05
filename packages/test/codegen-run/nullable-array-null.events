@@ -1,0 +1,7 @@
+# The nullable array stays null: one HIGH write per iteration (no value), and the
+# live-block delta must settle. `max` pins an upper bound low enough that any
+# per-iteration Array<E>() reservation (Storage box + buffer) would exceed it.
+digital 3 1
+digital 3 1
+digital 3 1
+digital 3 1

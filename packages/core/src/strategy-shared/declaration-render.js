@@ -1,6 +1,7 @@
 import {
 	decodeFunctionType,
 	decodeObjectShape,
+	getNonNullableType,
 	isNarrowedAt,
 	isNullableType,
 	isNullLiteralNode,
@@ -30,7 +31,10 @@ import {
 } from "./expression.js";
 import { formatFloat64Literal } from "./float-format.js";
 import { renderDecodedFunctionPointer } from "./function-pointer.js";
-import { renderTypedObjectLiteral } from "./object-literal-render.js";
+import {
+	renderArrayFieldValue,
+	renderTypedObjectLiteral,
+} from "./object-literal-render.js";
 import {
 	renderOptionalNull,
 	renderOptionalWrap,
@@ -86,19 +90,47 @@ const resolveObjectAssignmentHandleTarget = (
 	return null;
 };
 
+// An array literal stored into a nullable array payload has no expression type
+// of its own, so it must be built with the payload's element type and wrapped:
+// `nullable<core_array::Array<E>>{ false, core_array::Array<E>(...) }`. The
+// element-wise constructor is the same one object-field array literals use, so
+// `E` is resolved once from the target type (never from the literal).
+const renderNullableArrayLiteral = (targetType, initNode, context, lines) => {
+	if (initNode?.type !== AST_NODE.arrayLiteral) {
+		return null;
+	}
+	const payloadType = getNonNullableType(targetType);
+	if (!parseArrayType(payloadType)) {
+		return null;
+	}
+	return renderArrayFieldValue(initNode, payloadType, context, lines);
+};
+
 const renderNullableStoredValue = (
 	targetType,
 	initNode,
 	rhsType,
 	stored,
 	context,
+	lines,
 ) => {
-	const wrapsNonNullValue =
-		isNullableType(targetType) &&
-		initNode &&
-		!isNullLiteralNode(initNode) &&
-		rhsType &&
-		!isNullableType(rhsType);
+	if (!isNullableType(targetType) || !initNode || isNullLiteralNode(initNode)) {
+		return null;
+	}
+	const arrayLiteral = renderNullableArrayLiteral(
+		targetType,
+		initNode,
+		context,
+		lines,
+	);
+	if (arrayLiteral) {
+		return renderOptionalWrap(
+			resolveOptionalEntry(targetType, context),
+			arrayLiteral,
+			context.float64Software,
+		);
+	}
+	const wrapsNonNullValue = rhsType && !isNullableType(rhsType);
 	return wrapsNonNullValue
 		? renderOptionalWrap(
 				resolveOptionalEntry(targetType, context),
@@ -114,7 +146,10 @@ export const renderVariableDeclaration = (node, context, lines) => {
 	const annotation = declaration?.id?.typeAnnotation?.type;
 	const init = declaration?.init;
 	const annotationArray = parseArrayType(annotation);
-	if (annotationArray || init?.type === AST_NODE.arrayLiteral) {
+	if (
+		annotationArray ||
+		(init?.type === AST_NODE.arrayLiteral && !isNullableType(annotation))
+	) {
 		const arrayInfo = annotationArray ?? {
 			elementType: resolveArrayElementType(
 				annotation,
@@ -236,6 +271,7 @@ export const renderVariableDeclaration = (node, context, lines) => {
 		rhsType,
 		storedInit,
 		context,
+		lines,
 	);
 	lines.push(
 		`${kindPrefix}${cType} ${name} = ${nullableStoredInit ?? storedInit};`,
@@ -288,13 +324,29 @@ export const renderForInit = (node, context, lines) => {
 					context.objectTypes,
 				)
 			: null;
-		const nullableInit = renderNullableStoredValue(
-			variableType,
-			declaration?.init,
-			rhsType,
-			renderedInit,
-			context,
-		);
+		// A `for` init clause cannot fall back to the generic `null` literal: the
+		// declaration's type is known, so a null initializer must emit the typed
+		// null payload (`Array<E>::null()`, `String::null()`, …) exactly like the
+		// standalone declaration renderer does. `renderNullableStoredValue`
+		// deliberately ignores null literals (its callers wrap them separately),
+		// so handle that case here before it.
+		const nullInit =
+			isNullLiteralNode(declaration?.init) && isNullableType(variableType)
+				? renderOptionalNull(
+						resolveOptionalEntry(variableType, context),
+						context.float64Software,
+					)
+				: null;
+		const nullableInit =
+			nullInit ??
+			renderNullableStoredValue(
+				variableType,
+				declaration?.init,
+				rhsType,
+				renderedInit,
+				context,
+				lines,
+			);
 		return `${context.toCType(variableType)} ${declaration?.id?.name} = ${nullableInit ?? renderedInit}`;
 	}
 	return renderExpression(node, context, lines);
@@ -316,7 +368,10 @@ const resolveNullableTargetType = (node, context) => {
 				: resolveMemberReceiverType(node.object, context);
 		const field =
 			context.objectTypes?.[receiverType]?.fields?.[node.property?.name];
-		return field?.optional ? field.type : null;
+		if (field?.optional || isNullableType(field?.type)) {
+			return field.type;
+		}
+		return null;
 	}
 	return null;
 };
@@ -324,7 +379,13 @@ const resolveNullableTargetType = (node, context) => {
 // Wraps/unwraps the RHS of `target = value` when the target is nullable: a null
 // RHS becomes `nullable<T>{ true, zero }`, a non-null value into a nullable
 // target becomes `nullable<T>{ false, value }`.
-const renderNullableAssignmentValue = (node, stored, rhsType, context) => {
+const renderNullableAssignmentValue = (
+	node,
+	stored,
+	rhsType,
+	context,
+	lines,
+) => {
 	if (node.operator !== "=") {
 		return null;
 	}
@@ -335,6 +396,15 @@ const renderNullableAssignmentValue = (node, stored, rhsType, context) => {
 	const entry = resolveOptionalEntry(targetType, context);
 	if (isNullLiteralNode(node.right)) {
 		return renderOptionalNull(entry, context.float64Software);
+	}
+	const arrayLiteral = renderNullableArrayLiteral(
+		targetType,
+		node.right,
+		context,
+		lines,
+	);
+	if (arrayLiteral) {
+		return renderOptionalWrap(entry, arrayLiteral, context.float64Software);
 	}
 	if (!rhsType || isNullableType(rhsType)) {
 		return null;
@@ -420,6 +490,7 @@ export const renderAssignmentExpression = (node, context, lines) => {
 		stored,
 		rhsType,
 		context,
+		lines,
 	);
 	return `${renderedLeft} ${node.operator} ${nullableStored ?? stored}`;
 };
