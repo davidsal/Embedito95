@@ -1,0 +1,8 @@
+# Nullable array null stability: the task state's nullable array field must not
+# reserve heap on its null default nor on repeated `= null` assignments. The
+# task parks in an infinite await loop after the observed writes, so its state
+# (and the null array fields) stays live during the drain sample. A `null()`
+# payload keeps the settled live-block delta at 3; building `Array<E>()` for
+# either null path adds a Storage box plus element buffer per field and pushes
+# it to 7. `max 4` catches that with headroom for one incidental block.
+max 4

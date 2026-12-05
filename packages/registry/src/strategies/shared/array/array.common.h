@@ -21,6 +21,9 @@ namespace detail {
 // Capacity floor: fresh arrays start here and shrinking never goes below it.
 const u16 ARRAY_MIN_CAPACITY = 5;
 const u16 ARRAY_CAPACITY_MAX = 65535;
+
+// Tag that selects the non-allocating constructor used by Array<T>::null().
+struct NoStorageTag {};
 } // namespace detail
 
 template <typename T>
@@ -161,6 +164,14 @@ class Array {
 public:
 	Array() : storage_(makeStorage()) {
 		storage_->ensureCapacity(detail::ARRAY_MIN_CAPACITY);
+	}
+
+	// A non-allocating null array: no Storage is created, so a nullable array
+	// payload initialized to `null` reserves no heap and can be reassigned to
+	// `null` repeatedly without fragmenting RAM. It stays distinct from the
+	// empty array `[]`, which still allocates its shared Storage.
+	static Array null() {
+		return Array(detail::NoStorageTag());
 	}
 
 	// Constructs from element initializer values. The first parameter is a
@@ -313,6 +324,9 @@ public:
 	}
 
 private:
+	// Builds an Array with a null (no-value) Storage handle, used by null().
+	explicit Array(detail::NoStorageTag) {}
+
 	static Ref<Storage<T>> makeStorage() {
 		return Ref<Storage<T>>::emplaceWithType(
 			detail::ArrayStorageTypeInfo<T>::get());

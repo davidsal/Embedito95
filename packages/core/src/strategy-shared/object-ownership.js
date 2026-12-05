@@ -1,5 +1,6 @@
 import {
 	decodeObjectShape,
+	getNonNullableType,
 	isObjectShapeType,
 	NULL_TYPE,
 	parseArrayType,
@@ -143,8 +144,16 @@ const isFieldTypeOwnedByHandle = (
 	ownedFieldTypes,
 	shapeCache,
 ) => {
-	const arrayType = parseArrayType(fieldType);
-	const key = arrayType ? arrayType.elementType : fieldType;
+	// A nullable field stores `nullable<T>`, a POD value struct that owns its
+	// payload: the enclosing box frees it like any other scalar, and an array
+	// element is owned the same way. Strip the null member BEFORE parsing the
+	// array so `u8[] | null` resolves to the array `u8[]` (parsing first fails
+	// because of the `| null` tail and the field looks unowned, dropping the
+	// whole type out of the handle fixpoint).
+	const nonNullableType = getNonNullableType(fieldType);
+	const arrayType = parseArrayType(nonNullableType);
+	const elementType = arrayType ? arrayType.elementType : nonNullableType;
+	const key = getNonNullableType(elementType);
 	if (
 		OBJECT_FIELD_VALUE_TYPES.has(key) ||
 		isHandle.has(key) ||

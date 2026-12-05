@@ -2,6 +2,7 @@ import {
 	getNonNullableType,
 	isObjectShapeType,
 	NULL_TYPE,
+	parseArrayType,
 } from "../checker/index.js";
 import { AST_NODE, DATA_TYPE, OBJECT_TYPE } from "../constants.js";
 import { resolveAnonymousObjectTypeName } from "./anonymous-type-names.js";
@@ -23,6 +24,13 @@ const isEnumType = (type, context) => {
 };
 
 export const renderOptionalZero = (entry, float64Software) => {
+	// A null array payload uses the array's non-allocating `null()` factory: the
+	// nullable wrapper already carries the null state, so building an empty
+	// `Array<E>()` here would reserve heap for a value that is null. `null()`
+	// stays distinct from the empty array `[]`, which still allocates.
+	if (entry.isArray) {
+		return `${entry.ctype}::null()`;
+	}
 	if (entry.isHandle || entry.isStructHandle || entry.isString) {
 		return `${entry.ctype}::null()`;
 	}
@@ -62,6 +70,7 @@ export const resolveOptionalEntry = (type, context) => {
 	const isObject = isObjectShapeType(nonNullType);
 	const isHandle = isObject && Boolean(context.isObjectHandle?.(nonNullType));
 	const isString = nonNullType === DATA_TYPE.string;
+	const isArray = Boolean(parseArrayType(nonNullType));
 	const isEnum = isEnumType(nonNullType, context);
 	const isAnyObject = nonNullType === OBJECT_TYPE;
 	const isStruct =
@@ -84,6 +93,7 @@ export const resolveOptionalEntry = (type, context) => {
 		isObject,
 		isHandle,
 		isStructHandle,
+		isArray,
 		isEnum,
 		isString,
 		isStruct,

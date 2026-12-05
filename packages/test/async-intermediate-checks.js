@@ -38,6 +38,8 @@ import {
 	UTF8,
 } from "embedito95-core";
 import { isEntryDocument } from "../lsp/src/server/shared/libraries.js";
+import { compileArduinoSketch } from "./compile-check-compilers.js";
+import { probeArduinoAvailability } from "./compile-check-probes.js";
 import {
 	ASYNC_INTERMEDIATE_TEMP_DIRECTORY_PREFIX,
 	BUILD_COMMAND,
@@ -45,6 +47,7 @@ import {
 	NODE_EXECUTABLE,
 	REGISTRY_LIBRARIES_DIRECTORY,
 } from "./constants.js";
+import { createProject } from "./project-setup.js";
 import { expectEqual } from "./reporting.js";
 import { parseSource } from "./src/language/language-snapshot-harness.mjs";
 
@@ -731,6 +734,211 @@ const FADE_REPRODUCER_SOURCE = [
 	"main()",
 ].join("\n");
 const FADE_TASK_TYPE_NAME = "_FadeAsyncTask";
+
+// A nullable local that crosses an `await` must be stored in the task state,
+// which becomes a shared `Object<T>` handle exactly like any other task. The
+// nullable field keeps its `nullable<T>` storage, so the generated C++ must
+// default it to `nullable<f32>{ true, 0.0f }` (null, not `0`) and the handler
+// must mutate the state in place through `pointer()`.
+const NULLABLE_STATE_SOURCE = [
+	"import { sleep } from '@embedito95/async'",
+	"const readTemperature = (): f32 | null => {",
+	"    return 21.5",
+	"}",
+	"const probeTemperature = (value: f32 | null): boolean => {",
+	"    return value != null",
+	"}",
+	"const asyncTest = async () => {",
+	"    const celsius = readTemperature()",
+	"    await sleep()",
+	"    probeTemperature(celsius)",
+	"}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    asyncTest()",
+	"}",
+	"main()",
+].join("\n");
+
+// A nullable ARRAY local (`u8[] | null`) keeps the task state as a shared
+// `Object<T>` handle: the array payload is owned inside the nullable wrapper, so
+// the field must default to an empty `core_array::Array<E>()`, not the scalar
+// `0` (which did not compile against the whole `nullable<Array<E>>`).
+const NULLABLE_ARRAY_STATE_SOURCE = [
+	"import { sleep } from '@embedito95/async'",
+	"const probeBytes = (value: u8[] | null): boolean => {",
+	"    return value != null",
+	"}",
+	"const probeWords = (value: i16[] | null): boolean => {",
+	"    return value != null",
+	"}",
+	"const asyncTest = async () => {",
+	"    const bytes: u8[] | null = null",
+	"    const words: i16[] | null = null",
+	"    await sleep()",
+	"    probeBytes(bytes)",
+	"    probeWords(words)",
+	"}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    asyncTest()",
+	"}",
+	"main()",
+].join("\n");
+
+// An array literal assigned to a nullable array local crossing an `await` has no
+// expression type of its own, so the state assignment must build the payload
+// element-wise and wrap it engaged. Emitting the bare brace list
+// (`task->bytes = { 1, 2, 3 };`) does not compile: `nullable<core_array::Array<E>>`
+// has no matching `operator=`. Covers every payload family (`u8`, `i16`, `string`
+// and a named object handle).
+const NULLABLE_ARRAY_STATE_VALUE_SOURCE = [
+	"import { sleep } from '@embedito95/async'",
+	"type Point = { x: i16, y: i16 }",
+	"const probeBytes = (value: u8[] | null): boolean => {",
+	"    return value != null",
+	"}",
+	"const probeWords = (value: i16[] | null): boolean => {",
+	"    return value != null",
+	"}",
+	"const probeTexts = (value: string[] | null): boolean => {",
+	"    return value != null",
+	"}",
+	"const probePoints = (value: Point[] | null): boolean => {",
+	"    return value != null",
+	"}",
+	"const asyncTest = async () => {",
+	"    const bytes: u8[] | null = [1, 2, 3]",
+	"    const words: i16[] | null = [4, 5]",
+	'    const texts: string[] | null = ["a", "b"]',
+	"    const points: Point[] | null = [{ x: 1, y: 2 }]",
+	"    const empty: u8[] | null = []",
+	"    await sleep()",
+	"    probeBytes(bytes)",
+	"    probeWords(words)",
+	"    probeTexts(texts)",
+	"    probePoints(points)",
+	"    probeBytes(empty)",
+	"}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const syncBytes: u8[] | null = [6, 7]",
+	"    probeBytes(syncBytes)",
+	"    asyncTest()",
+	"}",
+	"main()",
+].join("\n");
+
+// A `for` init clause declares a nullable local and initializes it to `null`.
+// The declaration renderer must emit the typed null payload (`Array<E>::null()`,
+// `String::null()`) for the destination type instead of the generic
+// `nullable<u8>{ true, 0 }`, which does not compile against
+// `nullable<core_array::Array<E>>`. `[]` stays the engaged empty array, so the
+// null must never fall back to `Array<E>()`.
+const NULLABLE_FOR_INIT_SOURCE = [
+	"const probeBytes = (value: u8[] | null): boolean => {",
+	"    return value != null",
+	"}",
+	"const probeText = (value: string | null): boolean => {",
+	"    return value != null",
+	"}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    for (let bytes: u8[] | null = null; false; ) {",
+	"        probeBytes(bytes)",
+	"    }",
+	"    for (let text: string | null = null; false; ) {",
+	"        probeText(text)",
+	"    }",
+	"}",
+	"main()",
+].join("\n");
+
+// One nullable local per supported payload family crossing an `await`: boolean,
+// enum, software f64, string and a named object handle. Each must keep its typed
+// `nullable<...>` null default inside the `Object<T>` task state.
+const NULLABLE_STATE_TYPES_SOURCE = [
+	"import { sleep } from '@embedito95/async'",
+	"enum Color { RED, GREEN }",
+	"type Point = { x: i16, y: i16 }",
+	"const readFlag = (): boolean | null => {",
+	"    return null",
+	"}",
+	"const readColor = (): Color | null => {",
+	"    return null",
+	"}",
+	"const readPrecise = (): f64 | null => {",
+	"    return null",
+	"}",
+	"const readText = (): string | null => {",
+	"    return null",
+	"}",
+	"const readPoint = (): Point | null => {",
+	"    return null",
+	"}",
+	"const probeFlag = (value: boolean | null): boolean => {",
+	"    return value != null",
+	"}",
+	"const probeColor = (value: Color | null): boolean => {",
+	"    return value != null",
+	"}",
+	"const probePrecise = (value: f64 | null): boolean => {",
+	"    return value != null",
+	"}",
+	"const probeText = (value: string | null): boolean => {",
+	"    return value != null",
+	"}",
+	"const probePoint = (value: Point | null): boolean => {",
+	"    return value != null",
+	"}",
+	"const asyncTest = async () => {",
+	"    const flag = readFlag()",
+	"    const color = readColor()",
+	"    const precise = readPrecise()",
+	"    const text = readText()",
+	"    const point = readPoint()",
+	"    await sleep()",
+	"    probeFlag(flag)",
+	"    probeColor(color)",
+	"    probePrecise(precise)",
+	"    probeText(text)",
+	"    probePoint(point)",
+	"}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    asyncTest()",
+	"}",
+	"main()",
+].join("\n");
+
+// A nullable local initialized with a REAL value (not `null`) must store the
+// value wrapped as engaged (`nullable<T>{ false, value }`), while the task state
+// default stays disengaged. Covers both the declaration and a later assignment.
+const NULLABLE_STATE_VALUE_SOURCE = [
+	"import { sleep } from '@embedito95/async'",
+	"const probe = (value: f32 | null): boolean => {",
+	"    return value != null",
+	"}",
+	"const asyncTest = async () => {",
+	"    const direct: f32 | null = 21.5",
+	"    let assigned: f32 | null = null",
+	"    assigned = 42.5",
+	"    await sleep()",
+	"    probe(direct)",
+	"    probe(assigned)",
+	"}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    asyncTest()",
+	"}",
+	"main()",
+].join("\n");
 
 // A zero (explicit or defaulted) duration is a plain yield: no timer fields and
 // no clock reads.
@@ -1828,6 +2036,208 @@ const checkNullOnlyFieldBuildCase = async (projectDirectory, label, source) => {
 	];
 };
 
+const checkNullableStateFieldBuildCase = async (
+	projectDirectory,
+	label,
+	source,
+) => {
+	removeBuildDirectory(projectDirectory);
+	writeEntry(projectDirectory, source);
+	const buildError = await runBuild(projectDirectory);
+	const intermediate = readIntermediateMain(projectDirectory);
+	const main = readBuiltMain(projectDirectory);
+	const fields = membersToMap(
+		findTaskTypeMembers(intermediate, TASK_TYPE_NAME),
+	);
+	const taskTypeLiteral = `${TASK_TYPE_NAME}{ nullable<f32>{ true, 0.0f }`;
+	return [
+		expectEqual(`build compiles for ${label}`, buildError, null),
+		expectEqual(
+			`${label}: intermediate keeps the nullable task field`,
+			fields.celsius,
+			"f32 | null",
+		),
+		expectEqual(
+			`${label}: task state is emitted as a shared handle`,
+			main.includes(`core_object::Object<${TASK_TYPE_NAME}> task`),
+			true,
+		),
+		expectEqual(
+			`${label}: task state is not emitted by value`,
+			main.includes(`${TASK_TYPE_NAME} task = {`),
+			false,
+		),
+		expectEqual(
+			`${label}: nullable field defaults to its null value`,
+			main.includes(taskTypeLiteral),
+			true,
+		),
+		expectEqual(
+			`${label}: handler mutates the state through the pointer`,
+			main.includes(
+				`${TASK_TYPE_NAME}* task = (${TASK_TYPE_NAME}*)(item->task.value.pointer());`,
+			),
+			true,
+		),
+		...(await checkIntermediateIsDiagnosticFree(projectDirectory, label)),
+	];
+};
+
+// Generic assertion for a task state that must stay a shared `Object<T>` handle
+// and default each nullable field to its own typed null value. `fields` maps the
+// intermediate field name to its source type; `includes` are exact final-C++
+// snippets the emission must contain (default literal, wrapped value, read).
+const checkNullableTaskFieldBuildCase = async (
+	projectDirectory,
+	label,
+	source,
+	{ fields = {}, includes = [], checkDiagnostics = true } = {},
+) => {
+	removeBuildDirectory(projectDirectory);
+	writeEntry(projectDirectory, source);
+	const buildError = await runBuild(projectDirectory);
+	const intermediate = readIntermediateMain(projectDirectory);
+	const main = readBuiltMain(projectDirectory);
+	const fieldDefinitions = membersToMap(
+		findTaskTypeMembers(intermediate, TASK_TYPE_NAME),
+	);
+	const fieldExpectations = Object.entries(fields).map(
+		([fieldName, fieldType]) =>
+			expectEqual(
+				`${label}: intermediate types '${fieldName}' as '${fieldType}'`,
+				fieldDefinitions[fieldName],
+				fieldType,
+			),
+	);
+	const includeExpectations = includes.map((snippet) =>
+		expectEqual(
+			`${label}: final C++ includes '${snippet}'`,
+			main.includes(snippet),
+			true,
+		),
+	);
+	return [
+		expectEqual(`build compiles for ${label}`, buildError, null),
+		expectEqual(
+			`${label}: task state is emitted as a shared handle`,
+			main.includes(`core_object::Object<${TASK_TYPE_NAME}> task`),
+			true,
+		),
+		expectEqual(
+			`${label}: task state is not emitted by value`,
+			main.includes(`${TASK_TYPE_NAME} task = {`),
+			false,
+		),
+		expectEqual(
+			`${label}: handler mutates the state through the pointer`,
+			main.includes(
+				`${TASK_TYPE_NAME}* task = (${TASK_TYPE_NAME}*)(item->task.value.pointer());`,
+			),
+			true,
+		),
+		...fieldExpectations,
+		...includeExpectations,
+		...(checkDiagnostics
+			? await checkIntermediateIsDiagnosticFree(projectDirectory, label)
+			: []),
+	];
+};
+
+// Regression for a nullable local declared in a `for` init clause. The
+// declaration renderer used to fall back to the generic `null` literal
+// (`nullable<u8>{ true, 0 }`) because the shared nullable-stored-value helper
+// ignores null literals; the destination was `nullable<core_array::Array<E>>`,
+// so the generated C++ never compiled. Build the real AVR project (with every
+// core library installed) and compile the generated sketch with `arduino-cli`,
+// so both the emitted text and the C++11 compilation are covered.
+const NULLABLE_FOR_INIT_LABEL = "a nullable for-init declaration";
+const NULLABLE_FOR_INIT_ARRAY_SNIPPET =
+	"for (nullable<core_array::Array<u8>> bytes = nullable<core_array::Array<u8>>{ true, core_array::Array<u8>::null() }; false; )";
+const NULLABLE_FOR_INIT_STRING_SNIPPET =
+	"for (nullable<core_string::String> text = nullable<core_string::String>{ true, core_string::String::null() }; false; )";
+const AVR_ARTIFACTS_DIRECTORY_NAME = "avr-artifacts";
+const AVR_BUILD_DIRECTORY_NAME = "avr-build";
+const AVR_CACHE_DIRECTORY_NAME = "avr-cache";
+
+const compileForInitProjectOnAvr = async (
+	projectDirectory,
+	temporaryDirectory,
+) => {
+	const avrSkipReason = probeArduinoAvailability();
+
+	if (avrSkipReason) {
+		return expectEqual(
+			`${NULLABLE_FOR_INIT_LABEL}: AVR compile skipped (${avrSkipReason})`,
+			Boolean(avrSkipReason),
+			true,
+		);
+	}
+
+	try {
+		await compileArduinoSketch({
+			outputDirectory: join(
+				projectDirectory,
+				BUILD_DIRECTORY_NAME,
+				PLATFORM_NAME,
+			),
+			artifactsDirectory: join(
+				temporaryDirectory,
+				AVR_ARTIFACTS_DIRECTORY_NAME,
+			),
+			platformName: PLATFORM_NAME,
+			buildPath: join(temporaryDirectory, AVR_BUILD_DIRECTORY_NAME),
+			buildCachePath: join(temporaryDirectory, AVR_CACHE_DIRECTORY_NAME),
+		});
+		return expectEqual(
+			`${NULLABLE_FOR_INIT_LABEL}: generated C++ compiles on AVR`,
+			null,
+			null,
+		);
+	} catch (error) {
+		return expectEqual(
+			`${NULLABLE_FOR_INIT_LABEL}: generated C++ compiles on AVR`,
+			`${error.message}`,
+			null,
+		);
+	}
+};
+
+const checkNullableForInitAvrCompile = async () => {
+	const temporaryDirectory = mkdtempSync(
+		join(tmpdir(), ASYNC_INTERMEDIATE_TEMP_DIRECTORY_PREFIX),
+	);
+
+	try {
+		const projectDirectory = await createProject(
+			temporaryDirectory,
+			PLATFORM_NAME,
+		);
+		writeEntry(projectDirectory, NULLABLE_FOR_INIT_SOURCE);
+		const buildError = await runBuild(projectDirectory);
+		const main = readBuiltMain(projectDirectory);
+		return [
+			expectEqual(
+				`${NULLABLE_FOR_INIT_LABEL}: build compiles`,
+				buildError,
+				null,
+			),
+			expectEqual(
+				`${NULLABLE_FOR_INIT_LABEL}: null array payload uses Array::null()`,
+				main.includes(NULLABLE_FOR_INIT_ARRAY_SNIPPET),
+				true,
+			),
+			expectEqual(
+				`${NULLABLE_FOR_INIT_LABEL}: null string payload uses String::null()`,
+				main.includes(NULLABLE_FOR_INIT_STRING_SNIPPET),
+				true,
+			),
+			await compileForInitProjectOnAvr(projectDirectory, temporaryDirectory),
+		];
+	} finally {
+		rmSync(temporaryDirectory, { recursive: true, force: true });
+	}
+};
+
 // Verifies the two timers of one expression are sequential: the write of the
 // second duration happens after the elapsed check that guards the first one.
 const checkSameExpressionTimerSequence = (projectDirectory, label) => {
@@ -2750,6 +3160,110 @@ export const runAsyncIntermediateChecks = async () => {
 				projectDirectory,
 				"the blink read declaration and falsy condition",
 				FADE_REPRODUCER_SOURCE,
+			)),
+		);
+		results.push(
+			...(await checkNullableStateFieldBuildCase(
+				projectDirectory,
+				"a nullable local crossing an await",
+				NULLABLE_STATE_SOURCE,
+			)),
+		);
+		results.push(
+			...(await checkNullableTaskFieldBuildCase(
+				projectDirectory,
+				"nullable array locals crossing an await",
+				NULLABLE_ARRAY_STATE_SOURCE,
+				{
+					fields: {
+						bytes: "u8[] | null",
+						words: "i16[] | null",
+					},
+					includes: [
+						"nullable<core_array::Array<u8>>{ true, core_array::Array<u8>::null() }",
+						"nullable<core_array::Array<i16>>{ true, core_array::Array<i16>::null() }",
+						"probeBytes(task->bytes);",
+						"probeWords(task->words);",
+					],
+				},
+			)),
+		);
+		results.push(
+			...(await checkNullableTaskFieldBuildCase(
+				projectDirectory,
+				"nullable array locals initialized with array literals",
+				NULLABLE_ARRAY_STATE_VALUE_SOURCE,
+				{
+					fields: {
+						bytes: "u8[] | null",
+						words: "i16[] | null",
+						texts: "string[] | null",
+						points: "Point[] | null",
+						empty: "u8[] | null",
+					},
+					includes: [
+						"task->bytes = nullable<core_array::Array<u8>>{ false, core_array::Array<u8>(1, 2, 3) };",
+						"task->words = nullable<core_array::Array<i16>>{ false, core_array::Array<i16>(4, 5) };",
+						'task->texts = nullable<core_array::Array<core_string::String>>{ false, core_array::Array<core_string::String>(F("a"), F("b")) };',
+						"task->points = nullable<core_array::Array<core_object::Object<Point>>>{ false, core_array::Array<core_object::Object<Point>>(core_object::Object<Point>(Point{ 1, 2 })) };",
+						"task->empty = nullable<core_array::Array<u8>>{ false, core_array::Array<u8>() };",
+						"probeBytes(task->bytes);",
+						"probeWords(task->words);",
+						"probeTexts(task->texts);",
+						"probePoints(task->points);",
+						"probeBytes(task->empty);",
+						"const nullable<core_array::Array<u8>> syncBytes = nullable<core_array::Array<u8>>{ false, core_array::Array<u8>(6, 7) };",
+					],
+				},
+			)),
+		);
+		results.push(...(await checkNullableForInitAvrCompile()));
+		results.push(
+			...(await checkNullableTaskFieldBuildCase(
+				projectDirectory,
+				"nullable task fields of every payload family",
+				NULLABLE_STATE_TYPES_SOURCE,
+				{
+					// The enum only appears in type annotations (the C++ field is
+					// `i16`), so the intermediate reports it as unused; that warning
+					// is expected here and not part of the field-rendering contract.
+					checkDiagnostics: false,
+					fields: {
+						flag: "boolean | null",
+						color: "Color | null",
+						precise: "f64 | null",
+						text: "string | null",
+						point: "Point | null",
+					},
+					includes: [
+						"nullable<boolean>{ true, false }",
+						"nullable<i16>{ true, static_cast<i16>(0) }",
+						"nullable<f64>{ true, f64::fromBits(0x00000000u, 0x00000000u) }",
+						"nullable<core_string::String>{ true, core_string::String::null() }",
+						"nullable<core_object::Object<Point>>{ true, core_object::Object<Point>::null() }",
+						"probePoint(task->point);",
+					],
+				},
+			)),
+		);
+		results.push(
+			...(await checkNullableTaskFieldBuildCase(
+				projectDirectory,
+				"a nullable local initialized with a real value",
+				NULLABLE_STATE_VALUE_SOURCE,
+				{
+					fields: {
+						direct: "f32 | null",
+						assigned: "f32 | null",
+					},
+					includes: [
+						"nullable<f32>{ true, 0.0f }",
+						"task->direct = nullable<f32>{ false, 21.5f };",
+						"task->assigned = nullable<f32>{ false, 42.5f };",
+						"probe(task->direct);",
+						"probe(task->assigned);",
+					],
+				},
 			)),
 		);
 		removeBuildDirectory(projectDirectory);

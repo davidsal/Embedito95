@@ -1,8 +1,8 @@
 import {
 	decodeObjectShape,
+	isNullableType,
 	isNullLiteralNode,
 	isObjectShapeType,
-	NULL_TYPE,
 	parseArrayType,
 } from "../checker/index.js";
 import { AST_NODE } from "../constants.js";
@@ -74,7 +74,7 @@ const renderArrayElementValue = (elementNode, elementType, context, lines) => {
 // enclosing field is a `core_array::Array<E>` member, so it is constructed
 // element-wise (`core_array::Array<E>(e1, e2, ...)`) via the variadic ctor; an
 // empty array falls back to the default ctor.
-const renderArrayFieldValue = (node, fieldType, context, lines) => {
+export const renderArrayFieldValue = (node, fieldType, context, lines) => {
 	const arrayType = parseArrayType(fieldType);
 	const elementType = arrayType?.elementType;
 	const elements = (node.elements ?? []).map((element) =>
@@ -138,21 +138,22 @@ export const renderTypedObjectLiteral = (node, typeName, context, lines) => {
 			continue;
 		}
 		if (isNullLiteralNode(property.value)) {
+			const fieldDefinition = fields[property.key];
+			if (fieldDefinition?.optional) {
+				// An optional field is filled by the values loop below as a
+				// non-allocating null handle.
+				continue;
+			}
+			if (isNullableType(fieldDefinition?.type)) {
+				// A nullable field lowers to `nullable<T>`; the values loop fills
+				// its null default (`nullable<T>{ true, <zero> }`) below.
+				continue;
+			}
 			// A generated task default uses a `null` field to say "no allocation
 			// yet": emit the shared handle's non-allocating `null()` factory.
-			const fieldDefinition = fields[property.key];
-			if (
-				!fieldDefinition?.optional &&
-				context.isObjectHandle?.(fieldDefinition?.type)
-			) {
+			if (context.isObjectHandle?.(fieldDefinition?.type)) {
 				providedValues[property.key] =
 					`${context.toCType(fieldDefinition.type)}::null()`;
-			} else if (fieldDefinition?.type === NULL_TYPE) {
-				// A field typed exactly `null` stores its null value, not zero.
-				providedValues[property.key] = renderOptionalNull(
-					resolveOptionalEntry(NULL_TYPE, context),
-					context.float64Software,
-				);
 			}
 			continue;
 		}
@@ -174,6 +175,15 @@ export const renderTypedObjectLiteral = (node, typeName, context, lines) => {
 				: renderOptionalZero(entry, context.float64Software);
 			values.push(
 				`${optionalName(entry.ctype)}{ ${hasValue ? "false" : "true"}, ${value} }`,
+			);
+		} else if (isNullableType(definition?.type)) {
+			// A nullable field starts as null (`nullable<T>{ true, <zero> }`).
+			// A provided value is kept as-is because a nullable source is already a
+			// `nullable<T>` and wrapping it would nest the wrapper.
+			const entry = resolveOptionalEntry(definition.type, context);
+			values.push(
+				providedValues[fieldName] ??
+					renderOptionalNull(entry, context.float64Software),
 			);
 		} else {
 			values.push(providedValues[fieldName] ?? "0");

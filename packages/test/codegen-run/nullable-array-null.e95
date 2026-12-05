@@ -1,0 +1,42 @@
+import { Pin, setMode, PinMode, setDigital, HIGH, LOW } from '@embedito95/gpio'
+import { sleep } from '@embedito95/async'
+
+// A nullable array that stays null must not reserve heap. Two crossing-await
+// locals cover both null paths:
+// - `defaultOnly` is declared `= null` and never reassigned, so its state-field
+//   default is what survives the drain: a non-allocating `Array<u8>::null()`.
+//   If the default built `Array<u8>()` instead, the Storage box and element
+//   buffer would stay live and the `.alloc` `max` bound would be exceeded.
+// - `bytes` is reassigned to `null` on every iteration; if that path built an
+//   empty `Array<u8>()` it would allocate and free a Storage box plus buffer
+//   each pass, fragmenting RAM on AVR. The live-block delta must stay stable.
+// The task parks in an infinite await loop after the observed writes so its
+// state (and the null array fields) is still live when the driver samples the
+// drained allocation delta.
+const isNull = (value: u8[] | null): boolean => {
+    return value == null
+}
+
+const run = async () => {
+    const defaultOnly: u8[] | null = null
+    let bytes: u8[] | null = null
+    for (let index: u8 = 0; index < 4; index += 1) {
+        bytes = null
+        await sleep(2)
+        setDigital(Pin.3, isNull(bytes) && isNull(defaultOnly) ? HIGH : LOW)
+    }
+    while (true) {
+        await sleep(2)
+    }
+}
+
+const setup = () => {
+    setMode(Pin.3, PinMode.OUTPUT)
+}
+
+const main = () => {
+    setup()
+    run()
+}
+
+main()

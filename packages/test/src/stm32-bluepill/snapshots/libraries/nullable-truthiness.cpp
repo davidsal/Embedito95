@@ -140,7 +140,7 @@ void testMoreTypes() {
 	if ((!port.isNull && port.value != 0)) {
 		serial.sendLine(1);
 	}
-	const nullable<core_array::Array<u8>> buffer = nullable<core_array::Array<u8>>{ true, 0 };
+	const nullable<core_array::Array<u8>> buffer = nullable<core_array::Array<u8>>{ true, core_array::Array<u8>::null() };
 	if (!buffer.isNull) {
 		serial.sendLine(1);
 	}

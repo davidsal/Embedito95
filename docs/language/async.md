@@ -46,3 +46,25 @@ default value. A local `sleep` that is not the core timer is never treated as
 one.
 
 See [Engine](../engine.md) for scheduling and task storage.
+
+## Task state
+
+A local that is read after an `await` is moved into the task's state struct.
+The task is stored behind a shared `Object<T>` handle, so a field is kept in
+place and the handler mutates it through its pointer.
+
+The state may hold any value the runtime can own inside that handle:
+
+- scalars (`u8`, `i16`, `f32`, `f64`, `char`, `boolean`), `string` and enums;
+- named object handles;
+- arrays whose element is a scalar, `string` or a named object handle;
+- nullable versions of any of the above (`f32 | null`, `string | null`,
+  `Point | null`, `u8[] | null`, …). A nullable field is stored as
+  `nullable<T>` and stays disengaged (`null`) until the first step assigns a
+  value, so its C++ default is `nullable<T>{ true, <zero> }`. For a nullable
+  array the null payload is `Array<E>::null()`: it creates no `Storage` box and
+  reserves no heap. That is distinct from the empty array `[]`, which does
+  construct `Array<E>()` (and therefore allocates its shared `Storage`).
+
+Arrays only have non-nullable elements: the syntax does not express
+`(T | null)[]`, so an array of nullable elements cannot appear in task state.
