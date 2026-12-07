@@ -97,6 +97,8 @@ const DIAG_MESSAGES = {
 		"Enum '{name}' cannot be empty. Add at least one member.",
 	[ERROR_CODE.valueOutOfRange]:
 		"Value {value} overflows type '{type}' ({min}..{max}) in '{name}'",
+	[ERROR_CODE.numericLiteralOutOfRange]:
+		"Numeric literal {value} is out of range for type '{type}' and cannot be represented as a C++11 floating-point value",
 	[ERROR_CODE.comparisonAlwaysTrue]:
 		"'{name} {operator} {literal}' is always true because '{name}' is {type} ({min}..{max})",
 	[ERROR_CODE.comparisonAlwaysFalse]:

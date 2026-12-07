@@ -245,3 +245,25 @@ follow the `T[]` rules.
 
 In short: integers, floats and strings behave as values; arrays and objects
 behave as references.
+
+## Numeric invariants
+
+These invariants are the contract of the numeric type system. They are pinned
+by hand in `packages/test/numeric-invariants-checks.js`; editing an expectation
+there is a language change and needs human approval. The numeric no-regression
+fixture against `main` (`d7972f8`) lives in
+`packages/test/fixtures/numeric-baseline.json` (do not regenerate it without
+approval).
+
+- **INV-1 — int-first:** an all-integer operation stays integer (`1 + 2`).
+- **INV-2 — float literal in a float context:** `1.5 + 2` keeps `f32`
+  (the contextual `int <op> f32` table only promotes when the result has a
+  float context; a bare unannotated result keeps the integer intermediate).
+- **INV-3 — two float literals:** `1.5 + 2.5` is `f32`, never `f64`.
+- **INV-4 — explicit `f64` operand wins:** `1.5 + x` with `x: f64` is `f64`.
+- **INV-5 — explicit cast:** `1.5 as f64` is `f64`.
+- **INV-6 — fields do not reclassify:** an object field type does not change
+  the inferred type of the value expression; it only widens/boxes at emission.
+- **INV-7 — no silent `f64` promotion:** a float literal infers as `f32`; only
+  an explicit cast, a float operand already of that width, or a declared `f64`
+  destination produces `f64`.

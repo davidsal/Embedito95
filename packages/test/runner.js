@@ -54,6 +54,7 @@ import {
 	METHOD_ARGUMENT_UNIT_CHECKS_GROUP,
 	MONITOR_STATE_UNIT_CHECKS_GROUP,
 	NUMERIC_CONVERSION_UNIT_CHECKS_GROUP,
+	NUMERIC_INVARIANTS_UNIT_CHECKS_GROUP,
 	POSIX_STRATEGY_UNIT_CHECKS_GROUP,
 	RED_CROSS,
 	REGISTRY_CORE_PARITY_UNIT_CHECKS_GROUP,
@@ -110,6 +111,7 @@ import { runMemberAccessChecks } from "./member-access-checks.js";
 import { runMethodArgumentChecks } from "./method-argument-checks.js";
 import { runNarrowingMemberChecks } from "./narrowing-member-checks.js";
 import { runNumericConversionChecks } from "./numeric-conversion-checks.js";
+import { runNumericInvariantChecks } from "./numeric-invariants-checks.js";
 import { runPosixStrategyChecks } from "./posix-strategy-checks.js";
 import { buildEntry, copyEntryFiles, createProject } from "./project-setup.js";
 import { runRegistryCoreParityChecks } from "./registry-core-parity-checks.js";
@@ -436,6 +438,13 @@ export const run = async () => {
 		numericConversionResults,
 	);
 	collectMismatches(numericConversionResults, mismatches);
+
+	const numericInvariantResults = await runNumericInvariantChecks();
+	reportUnitChecks(
+		NUMERIC_INVARIANTS_UNIT_CHECKS_GROUP,
+		numericInvariantResults,
+	);
+	collectMismatches(numericInvariantResults, mismatches);
 
 	const wordSizeResults = runWordSizeChecks();
 	reportUnitChecks(WORD_SIZE_UNIT_CHECKS_GROUP, wordSizeResults);

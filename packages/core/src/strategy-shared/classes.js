@@ -1,4 +1,8 @@
-import { decodeFunctionType, decodeObjectShape } from "../checker/index.js";
+import {
+	decodeFunctionType,
+	decodeObjectShape,
+	isNullableType,
+} from "../checker/index.js";
 import { isFloatType, optionalName } from "./c-types.js";
 import { renderExpression } from "./expression.js";
 import { renderFunctionPointer } from "./function-pointer.js";
@@ -8,6 +12,15 @@ import { renderMethod } from "./object-methods.js";
 // A declared callback-record slot with no implementation in the factory: a null
 // function pointer (C++17 `nullptr`, which converts to any function-pointer type).
 const NULL_FUNCTION_POINTER = "nullptr";
+
+// Storage C++ type of a field. An optional field (`T?`) is a single `nullable<T>`
+// slot; a field that is ALSO nullable (`T? | null`) already resolves to a
+// `nullable<T>` C type, so wrapping it again would nest `nullable<nullable<T>>`.
+// Both markers mean "absent or null", so they collapse into one wrapper.
+const resolveFieldStorageCType = (fieldType, isOptional, toCType) => {
+	const cType = toCType(fieldType);
+	return isOptional && !isNullableType(fieldType) ? optionalName(cType) : cType;
+};
 
 const renderFunctionPointerField = (member, context) => {
 	return `\t${renderFunctionPointer(
@@ -33,12 +46,12 @@ export const renderTypeDeclaration = (node, context) => {
 		if (member.kind !== "field") {
 			continue;
 		}
-		const cType = context.toCType(member.returnType);
-		if (member.optional) {
-			lines.push(`\t${optionalName(cType)} ${member.name};`);
-		} else {
-			lines.push(`\t${cType} ${member.name};`);
-		}
+		const storageCType = resolveFieldStorageCType(
+			member.returnType,
+			member.optional,
+			context.toCType,
+		);
+		lines.push(`\t${storageCType} ${member.name};`);
 	}
 	lines.push(`};`);
 	return lines.join("\n");
@@ -68,6 +81,7 @@ export const resolveSharedObjectFields = (typeName, objectTypes, context) => {
 	return fields.map((field) => {
 		return {
 			name: field.name,
+			type: field.type,
 			optional: Boolean(field.optional),
 			cType: context.toCType(field.type),
 		};
@@ -79,9 +93,12 @@ const renderSharedObjectStruct = (typeName, objectTypes, context) => {
 	const fields = resolveSharedObjectFields(typeName, objectTypes, context);
 	const lines = [`struct ${typeName} {`];
 	for (const field of fields) {
-		lines.push(
-			`\t${field.optional ? optionalName(field.cType) : field.cType} ${field.name};`,
+		const storageCType = resolveFieldStorageCType(
+			field.type,
+			field.optional,
+			context.toCType,
 		);
+		lines.push(`\t${storageCType} ${field.name};`);
 	}
 	if (hasFunctionPointerMethods(info)) {
 		for (const [methodName, method] of Object.entries(info.methods ?? {})) {
@@ -204,12 +221,12 @@ export const renderAnonymousObjectType = (
 			);
 			continue;
 		}
-		const cType = context.toCType(definition?.type);
-		if (definition?.optional) {
-			lines.push(`\t${optionalName(cType)} ${fieldName};`);
-		} else {
-			lines.push(`\t${cType} ${fieldName};`);
-		}
+		const storageCType = resolveFieldStorageCType(
+			definition?.type,
+			definition?.optional,
+			context.toCType,
+		);
+		lines.push(`\t${storageCType} ${fieldName};`);
 	}
 	lines.push(`};`);
 	return lines.join("\n");

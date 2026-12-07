@@ -56,11 +56,20 @@ export {
 	resolveNarrowedTypeAt,
 } from "./narrowing-regions.js";
 export {
+	fitsCxxIntegerLiteral,
+	isIntegerLiteralRaw,
+	isNumericLiteralExactlyRepresentableInFloat,
+	isNumericLiteralInCxxFloatRange,
+	isNumericLiteralValueExactlyRepresentableInFloat,
+	resolveNumericLiteralRaw,
+} from "./numeric-conversions.js";
+export {
 	decodeFunctionType,
 	decodeObjectShape,
 	isObjectShapeType,
 } from "./object-shapes.js";
 export {
+	isAssignableTo,
 	normalizeOperandTypes,
 	resolveBinaryOperationType,
 } from "./operators.js";

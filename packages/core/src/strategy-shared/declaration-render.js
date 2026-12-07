@@ -1,6 +1,7 @@
 import {
 	decodeFunctionType,
 	decodeObjectShape,
+	getNonNullableType,
 	isNullableType,
 	isNullLiteralNode,
 	isObjectShapeType,
@@ -31,7 +32,7 @@ import {
 } from "./expression.js";
 import { formatFloat64Literal } from "./float-format.js";
 import { renderDecodedFunctionPointer } from "./function-pointer.js";
-import { renderTypedObjectLiteral } from "./object-literal-render.js";
+import { renderObjectLiteralForType } from "./object-literal-render.js";
 import {
 	renderOptionalNull,
 	renderOptionalWrap,
@@ -75,6 +76,7 @@ const renderNullableStoredValue = (
 	stored,
 	context,
 	lines,
+	forceWrap = false,
 ) => {
 	if (!isNullableType(targetType) || !initNode || isNullLiteralNode(initNode)) {
 		return null;
@@ -92,7 +94,7 @@ const renderNullableStoredValue = (
 			context.float64Software,
 		);
 	}
-	const wrapsNonNullValue = rhsType && !isNullableType(rhsType);
+	const wrapsNonNullValue = forceWrap || (rhsType && !isNullableType(rhsType));
 	return wrapsNonNullValue
 		? renderOptionalWrap(
 				resolveOptionalEntry(targetType, context),
@@ -194,13 +196,18 @@ export const renderVariableDeclaration = (node, context, lines) => {
 					context.float64Software,
 				)
 			: null;
-	const objectStorageFields = isObjectShapeType(variableType)
-		? (decodeObjectShape(variableType) ?? null)
-		: (context.objectTypes?.[variableType]?.fields ?? null);
-	const typedObjectLiteralInit =
-		declaration?.init?.type === AST_NODE.objectLiteral && objectStorageFields
-			? renderTypedObjectLiteral(declaration.init, variableType, context, lines)
-			: null;
+	const nullableStorageType = getNonNullableType(variableType);
+	const objectStorageFields = isObjectShapeType(nullableStorageType)
+		? (decodeObjectShape(nullableStorageType) ?? null)
+		: (context.objectTypes?.[nullableStorageType]?.fields ?? null);
+	const typedObjectLiteralInit = objectStorageFields
+		? renderObjectLiteralForType(
+				declaration?.init,
+				variableType,
+				context,
+				lines,
+			)
+		: null;
 	const renderedInit =
 		nullInit ??
 		(typedObjectLiteralInit !== null
@@ -215,8 +222,9 @@ export const renderVariableDeclaration = (node, context, lines) => {
 					: renderGroupedExpression(declaration.init, context, lines)
 				: renderDefaultInitializer(variableType, context));
 	const handleWrappedInit =
-		typedObjectLiteralInit !== null && context.isObjectHandle?.(variableType)
-			? `${context.toCType(variableType)}(${context.objectStorageCType(variableType)}${typedObjectLiteralInit})`
+		typedObjectLiteralInit !== null &&
+		context.isObjectHandle?.(nullableStorageType)
+			? `${context.toCType(nullableStorageType)}(${context.objectStorageCType(nullableStorageType)}${typedObjectLiteralInit})`
 			: renderedInit;
 	const storedInit =
 		declaration?.init?.type === AST_NODE.literal || foldedValue !== null
@@ -235,6 +243,7 @@ export const renderVariableDeclaration = (node, context, lines) => {
 		storedInit,
 		context,
 		lines,
+		typedObjectLiteralInit !== null,
 	);
 	lines.push(
 		`${kindPrefix}${cType} ${name} = ${nullableStoredInit ?? storedInit};`,

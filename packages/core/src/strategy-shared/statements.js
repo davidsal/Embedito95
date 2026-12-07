@@ -3,7 +3,6 @@ import {
 	getNonNullableType,
 	isNullableType,
 	isNullLiteralNode,
-	isObjectShapeType,
 } from "../checker/index.js";
 import { AST_NODE, DATA_TYPE } from "../constants.js";
 import { renderAssignmentExpression } from "./assignment-render.js";
@@ -16,7 +15,10 @@ import {
 } from "./declaration-render.js";
 import { renderExpression } from "./expression.js";
 import { renderParameterDeclaration } from "./function-pointer.js";
-import { renderTypedObjectLiteral } from "./object-literal-render.js";
+import {
+	renderObjectHandleLiteral,
+	renderObjectLiteralForType,
+} from "./object-literal-render.js";
 import {
 	renderOptionalNull,
 	renderOptionalWrap,
@@ -125,13 +127,12 @@ const renderReturnedAnonymousObject = (
 	context,
 	lines,
 ) => {
-	if (
-		argument?.type !== AST_NODE.objectLiteral ||
-		!isObjectShapeType(returnType)
-	) {
-		return null;
-	}
-	return renderTypedObjectLiteral(argument, returnType, context, lines);
+	// A returned object literal is rendered against its declared type whenever
+	// that type has storage fields: an anonymous shape OR a named object type.
+	// Rendering it plain would emit the raw property list, so nullable/array
+	// fields and optional+nullable collapsing (`return { data: [1, 2, 3] }`)
+	// would produce invalid C++ or a silent null.
+	return renderObjectLiteralForType(argument, returnType, context, lines);
 };
 
 const renderReturnStatement = (node, context, lines) => {
@@ -178,9 +179,8 @@ const renderReturnStatementBody = (node, context, lines) => {
 		}
 		const entry = resolveOptionalEntry(returnType, context);
 		const renderedValue =
-			entry.isHandle && argument?.type === AST_NODE.objectLiteral
-				? `${context.toCType(nonNullType)}(${context.objectStorageCType(nonNullType)}${rendered})`
-				: rendered;
+			renderObjectHandleLiteral(argument, nonNullType, context, lines) ??
+			rendered;
 		lines.push(
 			`return ${renderOptionalWrap(entry, renderedValue, context.float64Software)};`,
 		);

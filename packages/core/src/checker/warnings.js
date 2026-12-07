@@ -2,7 +2,12 @@ import { evaluateConstant } from "../const-eval.js";
 import { AST_NODE, DATA_TYPE, FLOAT_TYPES, OBJECT_TYPE } from "../constants.js";
 import { resolveAssignmentTruncation } from "./expression-assignment.js";
 import { resolveExpressionType } from "./expressions.js";
-import { canLoseFloatPrecision } from "./numeric-conversions.js";
+import {
+	canLoseFloatPrecision,
+	isNumericLiteralExactlyRepresentableInFloat,
+	isNumericLiteralValueExactlyRepresentableInFloat,
+	resolveNumericLiteralRaw,
+} from "./numeric-conversions.js";
 import { resolveObjectFieldType } from "./object-shapes.js";
 import { getNonNullableType, INTEGER_TYPES, TYPE_RANGES } from "./types.js";
 import { walk } from "./walk.js";
@@ -72,24 +77,37 @@ export const resolveNumericLossReason = (
 	return null;
 };
 
-// An integer constant is stored exactly in `f32` when it survives the float32
-// round-trip (`Math.fround`). Without a known value the type-level rule still
-// applies, so a wide integer variable keeps warning.
-const isIntegerExactlyRepresentableInFloat = (constantValue, targetType) => {
+// An integer stored in a float is lossless when every stored value survives the
+// round-trip. A literal is decided from its raw lexeme (`BigInt` for integers)
+// so values past `Number.MAX_SAFE_INTEGER` are not collapsed; a folded constant
+// falls back to the JS number (`Math.fround` for `f32`, `Number.isSafeInteger`
+// for `f64`). Without a known value the type-level rule still applies, so a
+// wide integer variable keeps warning.
+const isIntegerConstantExactlyRepresentableInFloat = (
+	rhsNode,
+	constantValue,
+	targetType,
+) => {
+	const raw = resolveNumericLiteralRaw(rhsNode);
+	if (raw !== null) {
+		return isNumericLiteralExactlyRepresentableInFloat(raw, targetType);
+	}
 	if (typeof constantValue !== "number" || !Number.isInteger(constantValue)) {
 		return false;
 	}
 	if (targetType === DATA_TYPE.f32) {
 		return Math.fround(constantValue) === constantValue;
 	}
-	return Number.isFinite(constantValue);
+	return Number.isSafeInteger(constantValue);
 };
 
 // `resolveAssignmentTruncation` handles float/integer narrowing and float
-// narrowing; a wide integer stored in `f32` loses precision through the same
+// narrowing; a wide integer stored in a float loses precision through the same
 // existing predicate, so it reuses `canLoseFloatPrecision` instead of a new
 // range rule. A known integer constant that is exactly representable in the
-// destination float does not lose precision.
+// destination float does not lose precision. Integer literals bypass the
+// type-level predicate so an exact `f64` value above `Number.MAX_SAFE_INTEGER`
+// (e.g. `9007199254740993`) is still diagnosed from its lexeme.
 const warnsIntegerToFloatPrecision = (
 	rhsNode,
 	rhsType,
@@ -100,21 +118,42 @@ const warnsIntegerToFloatPrecision = (
 	const source = getNonNullableType(rhsType);
 	const target = getNonNullableType(targetType);
 
-	if (
-		!INTEGER_TYPES.has(source) ||
-		!FLOAT_TYPES.has(target) ||
-		!canLoseFloatPrecision(source, target)
-	) {
+	if (!INTEGER_TYPES.has(source) || !FLOAT_TYPES.has(target)) {
+		return false;
+	}
+	const literalRaw = resolveNumericLiteralRaw(rhsNode);
+	const isLiteral = literalRaw !== null;
+	if (!isLiteral && !canLoseFloatPrecision(source, target)) {
 		return false;
 	}
 	const constantValue = ast
 		? evaluateConstant(ast, rhsNode, floatContext)
 		: null;
 
-	if (isIntegerExactlyRepresentableInFloat(constantValue, target)) {
+	if (
+		isIntegerConstantExactlyRepresentableInFloat(rhsNode, constantValue, target)
+	) {
 		return false;
 	}
 	return true;
+};
+
+// A decimal/exponent lexeme stored in a float can lose precision even when the
+// inferred source type already matches the destination (`3.4e38` and `1e23`
+// infer as `f32`, yet neither is exactly an `f32`), and an `f64` target can
+// lose precision too (`9007199254740993.0`, `2.5e38`). Exactness is read from
+// the raw lexeme as the rational it denotes, so integer and decimal literals
+// share the same value-level rule.
+const warnsLiteralFloatPrecision = (rhsNode, targetType) => {
+	const target = getNonNullableType(targetType);
+	if (!FLOAT_TYPES.has(target)) {
+		return false;
+	}
+	const literalRaw = resolveNumericLiteralRaw(rhsNode);
+	if (literalRaw === null) {
+		return false;
+	}
+	return !isNumericLiteralValueExactlyRepresentableInFloat(literalRaw, target);
 };
 
 const resolveCastLoss = (rhsNode, rhsType, targetType, floatContext, ast) => {
@@ -136,7 +175,8 @@ const resolveCastLoss = (rhsNode, rhsType, targetType, floatContext, ast) => {
 			targetType,
 			floatContext,
 			ast,
-		)
+		) ||
+		warnsLiteralFloatPrecision(rhsNode, targetType)
 	);
 };
 
@@ -199,10 +239,13 @@ const collectFieldObjectCastWarnings = (
 			continue;
 		}
 
-		if (!isNumericConversionTarget(targetType)) {
+		if (!isNumericConversionTarget(getNonNullableType(targetType))) {
 			continue;
 		}
-		const floatContext = FLOAT_TYPES.has(targetType) ? targetType : null;
+		const nonNullableTargetType = getNonNullableType(targetType);
+		const floatContext = FLOAT_TYPES.has(nonNullableTargetType)
+			? nonNullableTargetType
+			: null;
 		const rhsType = resolveExpressionType(
 			resolveNameType,
 			property.value,

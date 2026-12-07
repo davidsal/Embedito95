@@ -18,7 +18,10 @@ import {
 	renderExpression,
 	resolveMemberReceiverType,
 } from "./expression.js";
-import { renderArrayFieldValue } from "./object-literal-render.js";
+import {
+	renderArrayFieldValue,
+	renderObjectLiteralForType,
+} from "./object-literal-render.js";
 import {
 	renderOptionalNull,
 	renderOptionalWrap,
@@ -125,6 +128,11 @@ const renderNullableAssignmentValue = (
 	if (arrayLiteral) {
 		return renderOptionalWrap(entry, arrayLiteral, context.float64Software);
 	}
+	// A non-null object literal has no expression type of its own, so it is
+	// always an engaged value for a nullable target.
+	if (node.right?.type === AST_NODE.objectLiteral) {
+		return renderOptionalWrap(entry, stored, context.float64Software);
+	}
 	if (!rhsType || isNullableType(rhsType)) {
 		return null;
 	}
@@ -181,18 +189,28 @@ export const renderAssignmentExpression = (node, context, lines) => {
 		: node.operator === "="
 			? renderAssignmentTarget(node.left, context, lines)
 			: renderExpression(node.left, context, lines);
-	const rendered = renderGroupedExpression(node.right, context, lines);
+	const renderedValue = renderObjectLiteralForType(
+		node.right,
+		targetType,
+		context,
+		lines,
+	);
+	const rendered =
+		renderedValue ?? renderGroupedExpression(node.right, context, lines);
 	const handleTargetType = resolveObjectAssignmentHandleTarget(
 		targetType,
 		leftIsIdentifier,
 		node,
 		context,
 	);
+	const handleStorageType = handleTargetType
+		? getNonNullableType(handleTargetType)
+		: null;
 	const objectLiteralInit =
 		node.right?.type === AST_NODE.objectLiteral &&
 		node.operator === "=" &&
-		handleTargetType
-			? `${context.toCType(handleTargetType)}(${context.objectStorageCType(handleTargetType)}${rendered})`
+		handleStorageType
+			? `${context.toCType(handleStorageType)}(${context.objectStorageCType(handleStorageType)}${rendered})`
 			: null;
 	const floatTruncation = isFloatToIntegerCast(rhsType, targetType);
 	const skipStorageCast =

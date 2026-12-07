@@ -23,6 +23,7 @@ export {
 	inferArrayElementType,
 	inferFunctionReturnType,
 	inferLiteralType,
+	isAssignableTo,
 	isAsyncTaskType,
 	isNarrowedAt,
 	isNullableType,

@@ -110,6 +110,7 @@ export const ERROR_CODE = {
 	missingReturnStatement: `${ERROR_PREFIX}missingReturnStatement`,
 	libraryLoadFailed: `${ERROR_PREFIX}libraryLoadFailed`,
 	valueOutOfRange: `${ERROR_PREFIX}valueOutOfRange`,
+	numericLiteralOutOfRange: `${ERROR_PREFIX}numericLiteralOutOfRange`,
 	comparisonAlwaysTrue: `${ERROR_PREFIX}comparisonAlwaysTrue`,
 	comparisonAlwaysFalse: `${ERROR_PREFIX}comparisonAlwaysFalse`,
 	explicitFloatInIntContext: `${ERROR_PREFIX}explicitFloatInIntContext`,

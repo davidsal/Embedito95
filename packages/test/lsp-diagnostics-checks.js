@@ -2269,6 +2269,7 @@ export const runLspDiagnosticsChecks = async () => {
 		checkWrapperLspDiagnostic(),
 		checkReturnedReceiverLspDiagnostic(),
 		checkNarrowedMemberNullableParameterLspDiagnostic(),
+		checkNestedNullableObjectLiteralLspDiagnostics(),
 		checkUnrelatedCallKeepsNarrowingLspDiagnostic(),
 		checkExactlyOneVisibleErrorPerFile(),
 		checkWarningsAreAllEmitted(),
@@ -2569,6 +2570,55 @@ const checkNarrowedMemberNullableParameterLspDiagnostic = () => {
 		"LSP shows no diagnostic for a narrowed member into a nullable parameter",
 		countErrorDiagnostics(diagnostics),
 		0,
+	);
+};
+
+const NESTED_NULLABLE_OBJECT_POSITIVE_SOURCE = [
+	"type Inner = { value: i16 | null }",
+	"type Outer = { inner: Inner | null }",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const outer: Outer = { inner: { value: 5 as i16 } }",
+	"}",
+	"main()",
+].join("\n");
+
+const NESTED_NULLABLE_OBJECT_NEGATIVE_SOURCE = [
+	"type Inner = { value: i16 }",
+	"type Outer = { inner: Inner | null }",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	'    const outer: Outer = { inner: { value: "bad" } }',
+	"}",
+	"main()",
+].join("\n");
+
+const checkNestedNullableObjectLiteralLspDiagnostics = () => {
+	const positiveDiagnostics = computeEntryDiagnostics(
+		NESTED_NULLABLE_OBJECT_POSITIVE_SOURCE,
+	);
+	const negativeDiagnostics = computeEntryDiagnostics(
+		NESTED_NULLABLE_OBJECT_NEGATIVE_SOURCE,
+	);
+	const errorDiagnostic = findErrorDiagnostic(negativeDiagnostics);
+	return expectEqual(
+		"LSP accepts a nested literal in a nullable object field and rejects an invalid inner field",
+		[
+			countErrorDiagnostics(positiveDiagnostics),
+			countErrorDiagnostics(negativeDiagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic?.severity,
+			renderFullRange(errorDiagnostic),
+		].join("|"),
+		[
+			0,
+			1,
+			ERROR_CODE.objectFieldTypeMismatch,
+			LSP_SEVERITY.error,
+			"6:37-6:51",
+		].join("|"),
 	);
 };
 
