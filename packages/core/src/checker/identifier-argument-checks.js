@@ -1,6 +1,9 @@
 import { AST_NODE, ERROR_CODE, FLOAT_TYPES } from "../constants.js";
 import { makeDiagnostic } from "../errors.js";
 import { getDeclaration } from "./declaration-accessors.js";
+import { resolveReceiverType } from "./expressions.js";
+import { getNarrowingKey } from "./narrowing.js";
+import { resolveNarrowedType } from "./narrowing-regions.js";
 import { resolveObjectFieldType } from "./object-shapes.js";
 import { resolveEnumType } from "./type-resolution.js";
 import {
@@ -39,7 +42,7 @@ export const checkIdentifierArgument = (state, argument, param) => {
 };
 
 const checkIdentifierCharacterArgument = (state, argument, param) => {
-	const argumentType = state.variableTypes.resolve(argument.name, argument.loc);
+	const argumentType = resolveIdentifierTypeAt(state, argument);
 
 	if (argumentType && argumentType !== param.type) {
 		state.errors.push(
@@ -94,7 +97,7 @@ const checkIdentifierFloatArgument = (state, argument, param) => {
 };
 
 const checkIdentifierNumericArgument = (state, argument, param) => {
-	const argumentType = state.variableTypes.resolve(argument.name, argument.loc);
+	const argumentType = resolveIdentifierTypeAt(state, argument);
 
 	if (!argumentType) {
 		return;
@@ -168,17 +171,50 @@ const checkEnumIdentifierArgument = (state, argument, param) => {
 	}
 };
 
+// A member field narrowed by `== null`/`!= null` is read as its non-null type,
+// so `obj.campo` behaves like an identifier inside the narrowed branch.
+const resolveNarrowedMemberFieldType = (state, argument, fieldType) => {
+	return resolveNarrowedType(
+		fieldType,
+		getNarrowingKey(argument),
+		argument.loc,
+		state.narrowingRegions,
+	);
+};
+
+const resolveMemberReceiverType = (state, receiver) => {
+	if (!receiver) {
+		return null;
+	}
+	if (receiver.type === AST_NODE.identifier) {
+		return state.variableTypes.resolve(receiver.name, receiver.loc) ?? null;
+	}
+	return (
+		resolveReceiverType(
+			receiver,
+			state.context?.resolveVariableNameType,
+			state.resolveCallType,
+			state.wordSize,
+			state.objectTypes,
+			{ ast: state.ast },
+		) ?? null
+	);
+};
+
 export const checkMemberArgument = (state, argument, param) => {
 	const objName = argument.object?.name;
 	const propName = argument.property?.name;
-	const objectType = objName
-		? state.variableTypes.resolve(objName, argument.object.loc)
-		: null;
+	const objectType = resolveMemberReceiverType(state, argument.object);
 	const fieldType = objectType
 		? resolveObjectFieldType(objectType, propName, state.objectTypes)
 		: null;
 	if (fieldType) {
-		checkMemberFieldArgument(state, argument, param, fieldType);
+		checkMemberFieldArgument(
+			state,
+			argument,
+			param,
+			resolveNarrowedMemberFieldType(state, argument, fieldType),
+		);
 	} else if (objName && propName && state.libEnumTypeNames.has(param.type)) {
 		const memberEnum = state.libEnumMembersByType[param.type]?.has(propName);
 		if (!memberEnum || argument.object.type !== AST_NODE.identifier) {
@@ -206,7 +242,9 @@ const pushMemberMismatch = (state, argument, param, fieldType) => {
 				name: param.name,
 				expected: param.type,
 				actual: fieldType,
-				value: `${argument.object?.name}.${argument.property?.name}`,
+				value:
+					getNarrowingKey(argument) ??
+					`${argument.object?.name}.${argument.property?.name}`,
 			},
 			location: argument.loc,
 		}),
@@ -238,6 +276,13 @@ const checkMemberFloatArgument = (state, argument, param, fieldType) => {
 };
 
 const checkMemberFieldArgument = (state, argument, param, fieldType) => {
+	// A nullable parameter accepts any non-null value, like the identifier
+	// path: `takeNullable(reading.value)` inside `reading.value != null` is not
+	// a mismatch just because the field lost its `| null` to the narrowing.
+	if (isNullableType(param.type)) {
+		return;
+	}
+
 	if (state.libEnumTypeNames.has(param.type)) {
 		if (fieldType !== param.type) {
 			pushMemberMismatch(state, argument, param, fieldType);

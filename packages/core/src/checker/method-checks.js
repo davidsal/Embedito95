@@ -226,6 +226,7 @@ const validateResolvedMethod = (
 			state.libEnumTypeNames,
 			state.context.resolveMethodArgumentType,
 			state.objectTypes,
+			state.narrowingRegions,
 		);
 	}
 };

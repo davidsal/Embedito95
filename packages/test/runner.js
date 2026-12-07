@@ -108,6 +108,7 @@ import { runLspWireChecks } from "./lsp-wire-checks.js";
 import { runLspWireSlaveChecks } from "./lsp-wire-slave-checks.js";
 import { runMemberAccessChecks } from "./member-access-checks.js";
 import { runMethodArgumentChecks } from "./method-argument-checks.js";
+import { runNarrowingMemberChecks } from "./narrowing-member-checks.js";
 import { runNumericConversionChecks } from "./numeric-conversion-checks.js";
 import { runPosixStrategyChecks } from "./posix-strategy-checks.js";
 import { buildEntry, copyEntryFiles, createProject } from "./project-setup.js";
@@ -310,6 +311,10 @@ export const run = async () => {
 	const memberAccessResults = runMemberAccessChecks();
 	reportUnitChecks(MEMBER_ACCESS_UNIT_CHECKS_GROUP, memberAccessResults);
 	collectMismatches(memberAccessResults, mismatches);
+
+	const narrowingMemberResults = runNarrowingMemberChecks();
+	reportUnitChecks(MEMBER_ACCESS_UNIT_CHECKS_GROUP, narrowingMemberResults);
+	collectMismatches(narrowingMemberResults, mismatches);
 
 	const methodArgumentResults = runMethodArgumentChecks();
 	reportUnitChecks(METHOD_ARGUMENT_UNIT_CHECKS_GROUP, methodArgumentResults);

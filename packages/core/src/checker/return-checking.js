@@ -38,6 +38,7 @@ export const checkFunctionReturnTypes = (
 	ast,
 	objectTypes,
 	errors,
+	narrowingRegions,
 ) => {
 	if (!functionExpression) {
 		return;
@@ -50,6 +51,8 @@ export const checkFunctionReturnTypes = (
 		wordSize,
 		ast,
 		objectTypes,
+		null,
+		narrowingRegions,
 	);
 
 	if (inferred.conflict) {

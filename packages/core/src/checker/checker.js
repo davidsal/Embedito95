@@ -28,7 +28,7 @@ import {
 	checkAnnotationsAndReturns,
 	checkMethodCalls,
 } from "./method-checks.js";
-import { collectNullNarrowing } from "./narrowing.js";
+import { collectNullNarrowing } from "./narrowing-collect.js";
 import { checkNullableUses } from "./nullable-checks.js";
 import { resolveDefinitionReturnType } from "./overloads.js";
 import {
@@ -59,6 +59,7 @@ import {
 	checkUnusedDeclarations,
 	collectUsageInfo,
 } from "./usage-walks.js";
+import { collectVariableTypes } from "./variables.js";
 import { SCOPE_NODE_TYPES } from "./walk.js";
 
 const compareErrorsByPosition = (first, second) => {
@@ -107,15 +108,16 @@ export const check = (ast, libs = {}) => {
 	const objectTypes = flattenLibraryObjectTypes(libraryObjectTypes);
 	const objectTypeNames = new Set(Object.keys(objectTypes));
 
-	const { variableTypes, userFunctionReturnTypes, resolveCallType } =
-		resolveProjectTypes(
-			ast,
-			wordType,
-			resolveLibraryCallType,
-			wordSize,
-			objectTypes,
-			(name) => libFunctionDefinitions[resolveImportedName(name)],
-		);
+	const projectTypes = resolveProjectTypes(
+		ast,
+		wordType,
+		resolveLibraryCallType,
+		wordSize,
+		objectTypes,
+		(name) => libFunctionDefinitions[resolveImportedName(name)],
+	);
+	let { variableTypes } = projectTypes;
+	const { userFunctionReturnTypes, resolveCallType } = projectTypes;
 	const narrowingRegions = collectNullNarrowing(ast);
 
 	const defined = new Map();
@@ -224,6 +226,22 @@ export const check = (ast, libs = {}) => {
 
 	checkTopLevelDeclarations(state);
 	checkTypeArguments(state);
+
+	// Local type declarations populate `objectTypes` above. Recollect the
+	// variable types now so declarations whose initializer reads a local object
+	// field (`const copy = obj.field`) resolve the field instead of staying
+	// `UNRESOLVED_TYPE`. Narrowing is applied, so a copy of a narrowed member
+	// carries its non-null type.
+	variableTypes = collectVariableTypes(
+		ast,
+		wordType,
+		resolveCallType,
+		wordSize,
+		objectTypes,
+		(name) => libFunctionDefinitions[resolveImportedName(name)],
+		narrowingRegions,
+	);
+	state.variableTypes = variableTypes;
 
 	for (const factory of collectClosureFactories(ast, objectTypes)) {
 		if (Object.keys(objectTypes[factory.returnType]?.fields ?? {}).length > 0) {

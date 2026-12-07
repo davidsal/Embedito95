@@ -2,7 +2,12 @@ import { AST_NODE, ERROR_CODE } from "../constants.js";
 import { makeDiagnostic } from "../errors.js";
 import { checkAllowedArgumentValue } from "./allowed-values.js";
 import { parseArrayElementType, parseArrayType } from "./arrays.js";
-import { identifierMatchesType, literalMatchesType } from "./narrowing.js";
+import { getNarrowingKey } from "./narrowing.js";
+import { resolveNarrowedType } from "./narrowing-regions.js";
+import {
+	identifierMatchesType,
+	literalMatchesType,
+} from "./narrowing-type-match.js";
 import { resolveObjectFieldType } from "./object-shapes.js";
 import { inferLiteralType, resolveLiteralDataType } from "./type-resolution.js";
 import {
@@ -280,6 +285,7 @@ export const checkMethodArgument = (
 	libEnumTypeNames,
 	resolveExpressionType = null,
 	objectTypes = null,
+	narrowingRegions = null,
 ) => {
 	checkAllowedArgumentValue(errors, argument, param);
 	if (!param?.type) {
@@ -407,7 +413,12 @@ export const checkMethodArgument = (
 			argument,
 			param,
 			errors,
-			fieldType,
+			resolveNarrowedType(
+				fieldType,
+				getNarrowingKey(argument),
+				argument.loc,
+				narrowingRegions,
+			),
 			memberTypes,
 			hasNumericMember,
 		);

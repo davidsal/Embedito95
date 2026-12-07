@@ -47,12 +47,14 @@ export {
 	flattenLogicalChain,
 	resolveLogicalResultType,
 } from "./logical.js";
+export { getNarrowingKey } from "./narrowing.js";
+export { collectNullNarrowing } from "./narrowing-collect.js";
 export {
-	collectNullNarrowing,
 	createNarrowedTypeResolver,
 	isNarrowedAt,
+	resolveNarrowedType,
 	resolveNarrowedTypeAt,
-} from "./narrowing.js";
+} from "./narrowing-regions.js";
 export {
 	decodeFunctionType,
 	decodeObjectShape,

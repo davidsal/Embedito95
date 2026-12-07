@@ -6,10 +6,10 @@ import {
 	isObjectShapeType,
 } from "../checker/index.js";
 import { AST_NODE, DATA_TYPE } from "../constants.js";
+import { renderAssignmentExpression } from "./assignment-render.js";
 import { isFloatType } from "./c-types.js";
 import { renderCondition } from "./condition-render.js";
 import {
-	renderAssignmentExpression,
 	renderExpressionStatement,
 	renderForInit,
 	renderVariableDeclaration,

@@ -1,6 +1,7 @@
 import { AST_NODE } from "../constants.js";
 import { createAsyncTaskType } from "./async-task-type.js";
 import { collectFunctionDeclarations } from "./declaration-accessors.js";
+import { collectNullNarrowing } from "./narrowing-collect.js";
 import { inferFunctionReturnType } from "./return-inference.js";
 import { collectVariableTypes } from "./variables.js";
 import { walk } from "./walk.js";
@@ -126,6 +127,7 @@ export const resolveProjectTypes = (
 			return callTypes.get(name) ?? resolveLibraryCallType(name, argumentTypes);
 		};
 	};
+	const narrowingRegions = collectNullNarrowing(ast);
 
 	let variableTypes = collectVariableTypes(
 		ast,
@@ -134,6 +136,7 @@ export const resolveProjectTypes = (
 		wordSize,
 		objectTypes,
 		resolveLibraryFunction,
+		narrowingRegions,
 	);
 	let userFunctionReturnTypes = collectUserFunctionReturnTypes(
 		ast,
@@ -151,6 +154,7 @@ export const resolveProjectTypes = (
 		wordSize,
 		objectTypes,
 		resolveLibraryFunction,
+		narrowingRegions,
 	);
 	userFunctionReturnTypes = collectUserFunctionReturnTypes(
 		ast,
@@ -168,6 +172,7 @@ export const resolveProjectTypes = (
 		wordSize,
 		objectTypes,
 		resolveLibraryFunction,
+		narrowingRegions,
 	);
 
 	return {

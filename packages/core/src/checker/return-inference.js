@@ -1,6 +1,8 @@
 import { evaluateConstant } from "../const-eval.js";
 import { AST_NODE, DATA_TYPE } from "../constants.js";
 import { inferObjectFields } from "./expression-objects.js";
+import { getNarrowingKey } from "./narrowing.js";
+import { resolveNarrowedType } from "./narrowing-regions.js";
 import { encodeObjectShape, resolveObjectFieldType } from "./object-shapes.js";
 import { containsType, resolveBinaryOperationType } from "./operators.js";
 import {
@@ -61,6 +63,7 @@ const resolveReturnArgumentType = (
 	objectTypes,
 	ast,
 	resolveImportedFunction,
+	narrowingRegions,
 ) => {
 	if (!node || typeof node !== "object") {
 		return null;
@@ -82,24 +85,38 @@ const resolveReturnArgumentType = (
 					objectTypes,
 					ast,
 					resolveImportedFunction,
+					narrowingRegions,
 				);
 			});
 			return resolveCallType?.(node.callee?.name, argumentTypes) ?? null;
 		}
 		case AST_NODE.memberExpression: {
+			// `this` is rejected by the checker, so this branch is only reachable
+			// from an already-lowered AST; it has no meaningful source type.
 			if (node.object?.type === AST_NODE.thisExpression) {
 				return null;
 			}
-			const objectType =
-				node.object?.type === AST_NODE.identifier
-					? (resolveNameType?.(node.object.name, node.object.loc) ?? null)
-					: null;
+			const objectType = resolveReturnArgumentType(
+				node.object,
+				resolveNameType,
+				resolveCallType,
+				wordSize,
+				objectTypes,
+				ast,
+				resolveImportedFunction,
+				narrowingRegions,
+			);
 			return objectType
-				? (resolveObjectFieldType(
-						objectType,
-						node.property?.name,
-						objectTypes,
-					) ?? null)
+				? resolveNarrowedType(
+						resolveObjectFieldType(
+							objectType,
+							node.property?.name,
+							objectTypes,
+						) ?? null,
+						getNarrowingKey(node),
+						node.loc,
+						narrowingRegions,
+					)
 				: null;
 		}
 		case AST_NODE.asExpression:
@@ -113,6 +130,7 @@ const resolveReturnArgumentType = (
 				objectTypes,
 				ast,
 				resolveImportedFunction,
+				narrowingRegions,
 			);
 		case AST_NODE.unaryExpression: {
 			const operand = resolveReturnArgumentType(
@@ -123,6 +141,7 @@ const resolveReturnArgumentType = (
 				objectTypes,
 				ast,
 				resolveImportedFunction,
+				narrowingRegions,
 			);
 			return node.operator === "-" && operand
 				? resolveNegationType(operand, wordSize)
@@ -137,6 +156,7 @@ const resolveReturnArgumentType = (
 				objectTypes,
 				ast,
 				resolveImportedFunction,
+				narrowingRegions,
 			);
 			const right = resolveReturnArgumentType(
 				node.right,
@@ -146,6 +166,7 @@ const resolveReturnArgumentType = (
 				objectTypes,
 				ast,
 				resolveImportedFunction,
+				narrowingRegions,
 			);
 			return left && right
 				? resolveBinaryOperationType(node.operator, left, right)
@@ -176,6 +197,7 @@ const resolveReturnArgumentType = (
 					objectTypes,
 					ast,
 					resolveImportedFunction,
+					narrowingRegions,
 				),
 				resolveReturnArgumentType(
 					node.alternate,
@@ -185,6 +207,7 @@ const resolveReturnArgumentType = (
 					objectTypes,
 					ast,
 					resolveImportedFunction,
+					narrowingRegions,
 				),
 			].filter(Boolean);
 			const merged = mergeReturnTypes(types);
@@ -204,6 +227,7 @@ const collectReturnTypes = (
 	returns,
 	objectTypes,
 	resolveImportedFunction,
+	narrowingRegions,
 ) => {
 	const visit = (current) => {
 		if (!current) {
@@ -224,6 +248,7 @@ const collectReturnTypes = (
 				objectTypes,
 				ast,
 				resolveImportedFunction,
+				narrowingRegions,
 			);
 			if (type) {
 				returns.push({
@@ -269,6 +294,7 @@ export const inferFunctionReturnType = (
 	ast,
 	objectTypes,
 	resolveImportedFunction = null,
+	narrowingRegions = null,
 ) => {
 	const returns = [];
 	collectReturnTypes(
@@ -280,6 +306,7 @@ export const inferFunctionReturnType = (
 		returns,
 		objectTypes,
 		resolveImportedFunction,
+		narrowingRegions,
 	);
 	const types = returns.map((entry) => entry.type);
 	return { ...mergeReturnTypes(types), returns };

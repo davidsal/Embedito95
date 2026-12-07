@@ -1,10 +1,12 @@
 import {
+	getNarrowingKey,
 	getNonNullableType,
 	isNarrowedAt,
 	isNullableType,
 	resolveReceiverType,
 } from "../checker/index.js";
 import { AST_NODE, DATA_TYPE, OBJECT_TYPE } from "../constants.js";
+import { renderAssignmentExpression } from "./assignment-render.js";
 import { renderCondition } from "./condition-render.js";
 import { renderCallExpression } from "./expression-call-render.js";
 import { formatFloat32Value, formatFloat64Literal } from "./float-format.js";
@@ -95,16 +97,17 @@ const renderEnumMemberAccess = (node, context, lines) => {
 	return importedSymbol ?? `${receiver}::${propertyName}`;
 };
 
-const renderMemberChain = (node, context, lines) => {
+const renderMemberChain = (node, context, lines, options = {}) => {
 	if (node.object?.type === AST_NODE.thisExpression) {
 		const propertyName = renderMemberProperty(node.property, context, lines);
-		if (context.isPlainFunction) {
-			return propertyName;
-		}
-		if (context.isHandleMethod) {
-			return `self->${propertyName}`;
-		}
-		return `self.${propertyName}`;
+		const renderedMember = context.isPlainFunction
+			? propertyName
+			: context.isHandleMethod
+				? `self->${propertyName}`
+				: `self.${propertyName}`;
+		return !options.keepNarrowedWrapper && isNarrowedMemberValue(node, context)
+			? `${renderedMember}.value`
+			: renderedMember;
 	}
 	if (
 		node.object?.type === AST_NODE.identifier &&
@@ -128,10 +131,49 @@ const renderMemberChain = (node, context, lines) => {
 	const receiver = isOptionalMemberExpression(node.object, context)
 		? `${renderedReceiver}.value`
 		: renderedReceiver;
-	if (isObjectHandleReceiver(node.object, context)) {
-		return `${receiver}->${propertyName}`;
+	const renderedMember = isObjectHandleReceiver(node.object, context)
+		? `${receiver}->${propertyName}`
+		: `${receiver}.${propertyName}`;
+	return !options.keepNarrowedWrapper && isNarrowedMemberValue(node, context)
+		? `${renderedMember}.value`
+		: renderedMember;
+};
+
+// A plain `=` target must assign through the declared `nullable<T>` member
+// instead of the narrowed `.value`, exactly like the identifier branch. Only
+// compound assignment operators (`+=`, `-=`, …) read the narrowed value.
+export const renderAssignmentTarget = (node, context, lines) => {
+	if (node?.type === AST_NODE.memberExpression) {
+		return renderMemberChain(node, context, lines, {
+			keepNarrowedWrapper: true,
+		});
 	}
-	return `${receiver}.${propertyName}`;
+	return renderExpression(node, context, lines);
+};
+
+// A member access narrowed out of its nullable type must unwrap the stored
+// `nullable<T>` exactly like an identifier does. The declared field type (with
+// narrowing disabled) tells us whether the access still carries the wrapper.
+const isNarrowedMemberValue = (node, context) => {
+	if (
+		!context.narrowingRegions ||
+		!isNarrowedAt(getNarrowingKey(node), node.loc, context.narrowingRegions)
+	) {
+		return false;
+	}
+	const declaredType = expressionDataType(
+		node,
+		context.resolveNameType,
+		context.ast,
+		context.floatContext,
+		context.resolveCallType,
+		context.wordSize,
+		makeThisFieldResolver(context),
+		null,
+		makeThisMethodResolver(context),
+		context.objectTypes,
+	);
+	return Boolean(declaredType && isNullableType(declaredType));
 };
 
 // An optional object field is stored as `nullable<T>` but its declared type is
@@ -288,7 +330,7 @@ export const renderExpression = (node, context, lines) => {
 		case AST_NODE.conditionalExpression:
 			return `${renderCondition(node.test, context, lines)} ? ${renderExpression(node.consequent, context, lines)} : ${renderExpression(node.alternate, context, lines)}`;
 		case AST_NODE.assignmentExpression:
-			return `${renderExpression(node.left, context, lines)} ${node.operator} ${renderExpression(node.right, context, lines)}`;
+			return renderAssignmentExpression(node, context, lines);
 		default:
 			return "";
 	}

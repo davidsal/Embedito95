@@ -73,6 +73,8 @@ const handleVariableDeclaration = (state, node) => {
 		state.resolveLibraryCallType,
 		state.wordSize,
 		state.objectTypes,
+		null,
+		state.narrowingRegions,
 	);
 	const range = variableType ? TYPE_RANGES[variableType] : null;
 
