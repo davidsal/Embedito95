@@ -6,7 +6,6 @@ import {
 	resolveReceiverType,
 } from "../checker/index.js";
 import { AST_NODE, DATA_TYPE, OBJECT_TYPE } from "../constants.js";
-import { renderAssignmentExpression } from "./assignment-render.js";
 import { renderCondition } from "./condition-render.js";
 import { renderCallExpression } from "./expression-call-render.js";
 import { formatFloat32Value, formatFloat64Literal } from "./float-format.js";
@@ -330,7 +329,7 @@ export const renderExpression = (node, context, lines) => {
 		case AST_NODE.conditionalExpression:
 			return `${renderCondition(node.test, context, lines)} ? ${renderExpression(node.consequent, context, lines)} : ${renderExpression(node.alternate, context, lines)}`;
 		case AST_NODE.assignmentExpression:
-			return renderAssignmentExpression(node, context, lines);
+			return context.renderAssignmentExpression(node, context, lines);
 		default:
 			return "";
 	}

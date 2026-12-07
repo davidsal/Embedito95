@@ -9,10 +9,10 @@ import { resolveObjectFieldType } from "../checker/object-shapes.js";
 import { AST_NODE } from "../constants.js";
 import { isFloatType } from "./c-types.js";
 import { isFloatToIntegerCast, storageCast } from "./cast.js";
-// `expression.js` imports `renderAssignmentExpression` from this module; the
-// import below completes a deliberate lazy cycle. Both sides only call each
-// other's bindings at render time, never during module evaluation, so ESM
-// resolves it without a temporal-dead-zone error.
+// The assignment renderer depends on the expression renderer (one-way): callers
+// reach this module through the `renderAssignmentExpression` hook injected into
+// the render context, so `expression.js` never imports this module and the ESM
+// graph stays acyclic between the two.
 import {
 	renderAssignmentTarget,
 	renderExpression,

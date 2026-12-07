@@ -117,6 +117,7 @@ export const makeRenderContext = ({
 	resolveLibraryEnumMember = null,
 	renderFunctionExpression = null,
 	renderHoistedFunctionExpression = null,
+	renderAssignmentExpression,
 	float64Software = false,
 }) => {
 	let currentFunctionName = null;
@@ -216,6 +217,7 @@ export const makeRenderContext = ({
 		closureFactoryTypes,
 		renderFunctionExpression,
 		renderHoistedFunctionExpression,
+		renderAssignmentExpression,
 		getHoistedFunctions: () => hoistedFunctions,
 		getHoistedFunctionName: (node) =>
 			hoistedFunctionNameByNode.get(node) ?? null,
