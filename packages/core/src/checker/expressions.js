@@ -397,12 +397,18 @@ export const resolveExpressionType = (
 			const field = resolveSelfFieldForType(node.property?.name, objectTypes);
 			return field?.type ?? null;
 		}
+		// The receiver can be any expression (a call, another member read, an
+		// index…), not only an identifier: resolving it recursively lets a field
+		// read through a call result (`makeHolder().reading`) surface the field's
+		// type instead of staying unresolved.
 		const objectType =
 			node.object?.type === AST_NODE.identifier
 				? resolveNameType
 					? resolveNameType(node.object.name, node.object.loc)
 					: null
-				: null;
+				: node.object
+					? resolveExpressionChild(node.object, context)
+					: null;
 		if (objectType && node.property?.type === AST_NODE.identifier) {
 			const fieldType = resolveObjectFieldType(
 				objectType,

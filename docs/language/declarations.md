@@ -19,6 +19,9 @@ let temperature: f32 = 0.0   // explicit type
 - An annotation narrows or widens the value with an automatic cast. Narrowing is
   never rejected and is not underlined; only the symbol hover notes the possible
   loss of precision, range or sign.
+- A bare `null` initializer requires an annotation: `let x = null` has no type to
+  infer from, so write `let x: T | null = null`. Only nullable declarations may
+  start as `null`.
 
 ## Functions
 
@@ -43,6 +46,14 @@ const blink = () => {
 Arrow functions can capture local state where the runtime supports a closure; see
 [Closures](#closures).
 
+- The return type is inferred from the returned expressions. A `??` default, a
+  ternary and an `if`/`else` pair merge the branch types: an `i8` literal widens
+  to the wider integer branch (`-1` with `i16` is `i16`) and never narrows back
+  to `i8`. A nullable float member read after its null check keeps its declared
+  width (`f32` stays `f32`, `f64` stays `f64`), and an unnarrowed nullable
+  member returns `T | null` instead of `void`. The merge is compile-time only
+  and adds no runtime cost.
+
 ## Objects
 
 `type` declares the shape of an object. Object literals are written with `{}`.
@@ -65,6 +76,13 @@ const config: SensorConfig = { pin: 3, label: "dht22" }
 ```
 
 - Missing required fields are an error; optional fields may be omitted.
+- A literal used as a nominal `type` needs an annotation at the destination
+  (declaration, field or argument): `const origin: Point = { x: 0, y: 0 }`.
+  An unannotated shape (or a variable holding it) assigned to a nominal type is
+  rejected with `objectLiteralRequiresAnnotation`; it is never converted
+  structurally. An annotated literal is emitted directly as the target struct,
+  with lossless numeric widening (`i8` into `i16`) and no extra allocation. A
+  lossy narrowing is rejected.
 - Objects are heap-backed handles that share storage when copied. An untyped
   literal with function fields, with or without data fields, is materialized as a
   by-value struct instead of a handle; untyped literals without function fields

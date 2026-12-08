@@ -21,6 +21,22 @@ const FUNCTION_NAME = "testFunction";
 
 const LIBRARIES = createLibraries({
 	platformTypes: new Set([...PLATFORM_TYPES, "i128", "u128"]),
+	objectTypes: {
+		Reading: {
+			methods: {},
+			fields: {
+				value: { type: "i16 | null", optional: false },
+				label: { type: "string", optional: false },
+			},
+		},
+		Sample: {
+			methods: {},
+			fields: {
+				celsius: { type: "f32 | null", optional: false },
+				wide: { type: "f64 | null", optional: false },
+			},
+		},
+	},
 });
 
 const buildProgram = ({ params, body, annotation, returnAnnotation }) => {
@@ -63,6 +79,9 @@ const renderCase = (testCase) => {
 		resolveNoCallType,
 		WORD_SIZE,
 		ast,
+		LIBRARIES.objectTypes,
+		null,
+		narrowingRegions,
 	);
 	const checkerError = errors.some((error) => {
 		return error.code === ERROR_CODE.incompatibleReturnTypes;
@@ -106,6 +125,57 @@ const buildReport = () => {
 		{ params: [], body: ["return 1e308"] },
 		{ params: [], body: ["return 1.5"] },
 		{ params: ["x: f64"], body: ["return x + 1.0"] },
+		{ params: ["a: i16"], body: ["return -1", "return a"] },
+		{ params: ["a: i16"], body: ["return a ?? -1"] },
+		{
+			params: ["a: i16 | null"],
+			body: ["return a ?? -1"],
+		},
+		{
+			params: ["a: i16"],
+			body: ["return a > 0 ? -1 : a"],
+		},
+		{
+			params: ["a: f32"],
+			body: ["return a > 0 ? 0.0 : a"],
+		},
+		{
+			params: ["a: f64"],
+			body: ["return a > 0 ? 0.0 : a"],
+		},
+		{
+			params: ["reading: Reading"],
+			body: [
+				"if (reading.value == null) {",
+				"    return -1",
+				"}",
+				"return reading.value + 10",
+			],
+		},
+		{
+			params: ["reading: Reading"],
+			body: ["return reading.value ?? -1"],
+		},
+		{
+			params: ["sample: Sample"],
+			body: [
+				"if (sample.celsius == null) {",
+				"    return 0.0",
+				"}",
+				"return sample.celsius",
+			],
+		},
+		{
+			params: ["sample: Sample"],
+			body: [
+				"if (sample.wide == null) {",
+				"    return 0.0",
+				"}",
+				"return sample.wide",
+			],
+		},
+		{ params: ["sample: Sample"], body: ["return sample.celsius"] },
+		{ params: ["sample: Sample"], body: ["return sample.wide"] },
 		{ params: ["a: i16", "b: f64"], body: ["return a", "return b"] },
 		{ params: [], body: ["return 1000 as i64", "return 5"] },
 		{ params: ["a: u16"], body: ["return a"] },

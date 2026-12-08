@@ -3,6 +3,7 @@ import {
 	ERROR_CODE,
 	FLOAT_TYPES,
 	OBJECT_TYPE,
+	UNRESOLVED_TYPE,
 } from "../constants.js";
 import { makeDiagnostic } from "../errors.js";
 import { parseArrayType } from "./arrays.js";
@@ -51,6 +52,16 @@ const isAssignableToNullableField = (expectedType, actualType) => {
 		return false;
 	}
 	return isAssignableTo(getNonNullableType(expectedType), actualType);
+};
+
+// An anonymous object value (`{ value: 5, label: "ok" }` or a variable holding
+// one) infers a structural shape (`object:{value:i8;label:string}`). It is NOT
+// convertible to a declared nominal type: the two C++ structs are distinct and
+// rebuilding one from the other would allocate (or re-evaluate the source)
+// behind the user's back. The value must be annotated at its declaration
+// instead, so the literal is built directly as the target struct.
+const isNominalObjectType = (type, objectTypes) => {
+	return Boolean(type) && Boolean(objectTypes?.[type]?.fields);
 };
 
 const isEnumMemberOf = (node, expectedType) => {
@@ -156,7 +167,7 @@ const elementLiteralValue = (element) => {
 // literal element must fit it (e.g. `-1` cannot go into a `u8[]`). Nested
 // literals recurse into the nested element type; object elements are validated
 // against the declared object type.
-const validateArrayLiteralElements = (
+export const validateArrayLiteralElements = (
 	arrayNode,
 	elementType,
 	objectTypes,
@@ -166,6 +177,7 @@ const validateArrayLiteralElements = (
 	errors,
 	name,
 	allowNullObjectDefaults,
+	resolveCallType = null,
 ) => {
 	const nestedArray = parseArrayType(elementType);
 	const elementRange = TYPE_RANGES[elementType];
@@ -183,6 +195,7 @@ const validateArrayLiteralElements = (
 					errors,
 					name,
 					allowNullObjectDefaults,
+					resolveCallType,
 				);
 			}
 			continue;
@@ -201,9 +214,47 @@ const validateArrayLiteralElements = (
 					wordSize,
 					localNames,
 					allowNullObjectDefaults,
+					resolveCallType,
 				),
 			);
 			continue;
+		}
+
+		// An element that is not an object literal (an identifier, a member read
+		// or a call result) is not rebuilt into a nominal element type either: if
+		// it holds an anonymous shape, the literal must be annotated where it is
+		// declared so codegen emits the target struct directly. Without this,
+		// `Reading[]` would emit `Array<Object<Reading>>` initialized from an
+		// `Object<_AnonymousObject>`, which does not compile.
+		const nominalElementType = getNonNullableType(elementType);
+
+		if (
+			objectTypes?.[nominalElementType]?.fields &&
+			element?.type !== AST_NODE.objectLiteral
+		) {
+			const actualElementType = resolveExpressionType(
+				resolveNameType,
+				element,
+				null,
+				resolveCallType ?? undefined,
+				wordSize,
+				objectTypes,
+				null,
+				null,
+				null,
+				false,
+			);
+
+			if (isObjectShapeType(actualElementType)) {
+				errors.push(
+					makeDiagnostic({
+						code: ERROR_CODE.objectLiteralRequiresAnnotation,
+						params: { type: nominalElementType },
+						location: element?.loc,
+					}),
+				);
+				continue;
+			}
 		}
 
 		if (FLOAT_TYPES.has(elementType)) {
@@ -243,6 +294,7 @@ export const validateObjectAssignment = (
 	wordSize,
 	localNames = null,
 	allowNullObjectDefaults = false,
+	resolveCallType = null,
 ) => {
 	const declaredFields = objectTypes?.[targetType]?.fields ?? {};
 	const declaredMethods = objectTypes?.[targetType]?.methods ?? {};
@@ -348,6 +400,7 @@ export const validateObjectAssignment = (
 				errors,
 				property.key,
 				allowNullObjectDefaults,
+				resolveCallType,
 			);
 			continue;
 		}
@@ -369,6 +422,7 @@ export const validateObjectAssignment = (
 					wordSize,
 					localNames,
 					allowNullObjectDefaults,
+					resolveCallType,
 				),
 				...checkInlineFunctionFieldCapture(
 					property.value,
@@ -384,9 +438,9 @@ export const validateObjectAssignment = (
 			resolveNameType,
 			property.value,
 			null,
-			undefined,
+			resolveCallType ?? undefined,
 			wordSize,
-			undefined,
+			objectTypes,
 			null,
 			null,
 			null,
@@ -400,6 +454,23 @@ export const validateObjectAssignment = (
 			continue;
 		}
 
+		// A shape value (an unannotated literal or the variable/member holding
+		// it) is not rebuilt into a nominal type: the user must annotate the
+		// literal at its declaration so codegen emits the target struct directly.
+		if (
+			isObjectShapeType(actualType) &&
+			isNominalObjectType(nonNullableExpectedType, objectTypes)
+		) {
+			errors.push(
+				makeDiagnostic({
+					code: ERROR_CODE.objectLiteralRequiresAnnotation,
+					params: { type: nonNullableExpectedType },
+					location: property.value?.loc ?? property.loc,
+				}),
+			);
+			continue;
+		}
+
 		const literalValue =
 			property.value?.type === AST_NODE.literal ? property.value.value : null;
 		// A literal is checked against the field's non-nullable part: `{ value: 5 }`
@@ -410,8 +481,13 @@ export const validateObjectAssignment = (
 			(typeof literalValue === "number" || typeof literalValue === "boolean") &&
 			isValueAssignable(literalValue, nonNullableExpectedType);
 
+		// `UNRESOLVED_TYPE` is a sentinel (its literal value is "Pin"): an
+		// unresolved member read is not a real type, so comparing it against
+		// the nominal field type would report a bogus `Pin` mismatch. Treat it
+		// like an unknown type and skip the comparison.
 		if (
 			actualType &&
+			actualType !== UNRESOLVED_TYPE &&
 			expectedType &&
 			actualType !== expectedType &&
 			!valueAssignable &&

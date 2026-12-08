@@ -8,10 +8,14 @@ import {
 import { makeDiagnostic } from "../errors.js";
 import { parseArrayElementType } from "./arrays.js";
 import { isAsyncTaskType, unwrapAsyncTaskType } from "./async-task-type.js";
+import {
+	resolveExpressionType,
+	resolveMethodCallReturnType,
+} from "./expressions.js";
 import { flattenLogicalChain, resolveLogicalResultType } from "./logical.js";
 import { getNarrowingKey } from "./narrowing.js";
 import { resolveNarrowedType } from "./narrowing-regions.js";
-import { resolveObjectFieldType } from "./object-shapes.js";
+import { decodeFunctionType, resolveObjectFieldType } from "./object-shapes.js";
 import { normalizeOperandTypes } from "./operators.js";
 import {
 	resolveLiteralDataType,
@@ -60,6 +64,26 @@ const resolveMemberExpressionType = (context, node) => {
 	return node.object?.type === AST_NODE.identifier ? UNRESOLVED_TYPE : null;
 };
 
+// A method call whose receiver is an inline literal (`{ run: () => {} }.run()`)
+// has no variable to read its type from: resolve the literal's anonymous shape
+// with the same inference the object initializer uses, so the method return type
+// is visible to the call-aware resolvers (void checks, comparisons). Every other
+// receiver keeps the lighter `resolveCheckExpressionType` path.
+const resolveCallReceiverType = (context, node) => {
+	if (node?.type === AST_NODE.objectLiteral) {
+		return resolveExpressionType(
+			context.resolveVariableTypeAt,
+			node,
+			null,
+			context.resolveCallType,
+			context.wordSize,
+			context.objectTypes,
+			context.ast ?? null,
+		);
+	}
+	return resolveCheckExpressionType(context, node);
+};
+
 const resolveCallExpressionType = (context, node) => {
 	if (node.callee?.type === AST_NODE.identifier) {
 		const resolvedName = context.resolveImportedName(node.callee.name);
@@ -75,6 +99,31 @@ const resolveCallExpressionType = (context, node) => {
 		if (definition?.returnType) {
 			return definition.returnType;
 		}
+	}
+	// A method call (`holder.run()`) returns the method's declared type. The
+	// receiver can be a named object type (methods), an anonymous object shape or
+	// a library object exposed through `objectTypes`, so resolve its type first
+	// and reuse the shared method/field return resolution.
+	if (node.callee?.type === AST_NODE.memberExpression) {
+		const methodName = node.callee.property?.name;
+		const receiverType = resolveCallReceiverType(context, node.callee.object);
+		if (!methodName || !receiverType) {
+			return null;
+		}
+		const methodType = resolveMethodCallReturnType(
+			receiverType,
+			methodName,
+			context.objectTypes,
+		);
+		if (methodType) {
+			return methodType;
+		}
+		const fieldType = resolveObjectFieldType(
+			receiverType,
+			methodName,
+			context.objectTypes,
+		);
+		return decodeFunctionType(fieldType)?.returnType ?? null;
 	}
 	return null;
 };

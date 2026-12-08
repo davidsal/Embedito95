@@ -15,6 +15,7 @@ import {
 	checkFunctionReturnChecks,
 	checkLiteralAndArrayUsage,
 	checkMissingInitializers,
+	checkNullInitializerAnnotations,
 	checkRequiredFunctionsAndSetup,
 	checkUnusedImports,
 } from "./final-checks.js";
@@ -60,6 +61,7 @@ import {
 	collectUsageInfo,
 } from "./usage-walks.js";
 import { collectVariableTypes } from "./variables.js";
+import { checkVoidValueUsage } from "./void-checks.js";
 import { SCOPE_NODE_TYPES } from "./walk.js";
 
 const compareErrorsByPosition = (first, second) => {
@@ -307,6 +309,8 @@ export const check = (ast, libs = {}) => {
 
 	checkLiteralAndArrayUsage(state);
 	checkMissingInitializers(state);
+	checkNullInitializerAnnotations(state);
+	checkVoidValueUsage(state);
 	checkThisUsage(state);
 	checkUndefinedReferences(state);
 	checkUsedBeforeDeclaration(state);

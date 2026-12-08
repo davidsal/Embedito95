@@ -62,6 +62,11 @@ let reading: f32 | null = null
 const name: string | null = null
 ```
 
+- `null` has no type of its own, so a declaration initialized with a bare
+  `null` needs an explicit annotation: `let x = null` reports
+  `nullInitializerTypeAnnotation` (there is no `T` to infer or widen from).
+  Write `let x: T | null = null`; the annotated form keeps working for scalars,
+  arrays and handles (`let bytes: u8[] | null = null`).
 - A union never combines different value types: `u8 | string` is invalid.
   `T | null` only adds the possibility of `null` to one type.
 - A nullable value must be checked before arithmetic or member access. Using it
@@ -223,6 +228,11 @@ const name: string | null = null
   cast, not an error. The editor does not underline it; only the symbol hover
   notes the possible precision loss.
 - `%` is only defined for integers.
+- A member read keeps its declared float width: a nullable `f32` member
+  narrowed by a null check is returned as `f32`, and a `f64` member as `f64`.
+  Return-type inference never widens a `f32` result to `f64` on its own; only an
+  explicit cast, a float operand already of that width or a declared `f64`
+  destination produces `f64`.
 
 ## Value behavior
 
@@ -246,6 +256,34 @@ follow the `T[]` rules.
 In short: integers, floats and strings behave as values; arrays and objects
 behave as references.
 
+## Object literals and nominal types
+
+A literal that is used as a nominal `type` needs an annotation at the
+destination. Write it with its declared type:
+
+```e95
+type Reading = {
+    value: i16 | null
+    label: string
+}
+
+const reading: Reading = { value: 5, label: "ok" }
+```
+
+- Without the annotation the checker rejects the literal with
+  `objectLiteralRequiresAnnotation`: an anonymous shape is never converted to a
+  nominal type structurally. This also applies when a shape is stored in a
+  variable and then assigned to the declared type (`const direct: Reading =
+  reading`) or passed to a nominal parameter (`take(reading)`).
+- An annotated literal that sits directly in a typed destination (a
+  declaration, a field or an argument) is emitted as the target struct itself.
+  Numeric fields widen losslessly (`i8` into `i16`, e.g.
+  `nullable<i16>{ false, 5 }`) and the struct is built once, with no handle
+  rebuild and no extra heap allocation.
+- A type with methods is not satisfied from an unannotated shape: annotate the
+  literal with the nominal type, or reference a named function, so the method
+  becomes the declared function-pointer field.
+
 ## Numeric invariants
 
 These invariants are the contract of the numeric type system. They are pinned
@@ -267,3 +305,18 @@ approval).
 - **INV-7 — no silent `f64` promotion:** a float literal infers as `f32`; only
   an explicit cast, a float operand already of that width, or a declared `f64`
   destination produces `f64`.
+- **INV-8 — inferred returns keep their real width:** a `??` over a nullable
+  `i16` member returns `i16`, a union of `i8` and `i16` branches returns `i16`,
+  and a narrowed `f32`/`f64` member returns `f32`/`f64`; none fall back to
+  `void`, narrow to `i8`, or widen to `f64`.
+- **INV-9 — member operands keep their float width in context:** an `f32` member
+  added in an `f32` context stays `f32` (never `f64`), and an `f64` member keeps
+  `f64`.
+- **INV-10 — `null` needs an annotation:** a bare `let x = null` reports
+  `nullInitializerTypeAnnotation`; `let x: T | null = null` is accepted.
+- **INV-11 — annotated literals widen, never narrow:** an object literal
+  annotated at its declaration (or field/argument) is emitted directly as the
+  target struct, widening numeric fields losslessly (`i8` into `i16`) with no
+  handle rebuild or extra allocation; a lossy narrowing is rejected, and the
+  same shape without an annotation reports `objectLiteralRequiresAnnotation`
+  instead of being converted structurally.

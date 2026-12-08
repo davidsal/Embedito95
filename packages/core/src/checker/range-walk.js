@@ -1,5 +1,11 @@
 import { evaluateConstant } from "../const-eval.js";
-import { AST_NODE, DATA_TYPE, ERROR_CODE, FLOAT_TYPES } from "../constants.js";
+import {
+	AST_NODE,
+	DATA_TYPE,
+	ERROR_CODE,
+	FLOAT_TYPES,
+	UNRESOLVED_TYPE,
+} from "../constants.js";
 import { makeDiagnostic } from "../errors.js";
 import { getDeclaration } from "./declaration-accessors.js";
 import {
@@ -12,14 +18,24 @@ import {
 	describeSignature,
 	NOT_A_FUNCTION_DETAIL,
 } from "./function-signature.js";
-import { decodeFunctionType, resolveObjectFieldType } from "./object-shapes.js";
+import {
+	decodeFunctionType,
+	resolveObjectFieldDefinition,
+	resolveObjectFieldType,
+} from "./object-shapes.js";
 import {
 	checkCastTargetType,
 	handleBinaryExpression,
 	handleConditionalExpression,
 	handleUnaryExpression,
 } from "./range-expressions.js";
-import { getRootName, TYPE_RANGES, unwrapParentheses } from "./types.js";
+import {
+	getRootName,
+	isNullableType,
+	isNullLiteralNode,
+	TYPE_RANGES,
+	unwrapParentheses,
+} from "./types.js";
 import { resolveVariableType } from "./variables.js";
 import { walk } from "./walk.js";
 
@@ -210,6 +226,48 @@ const describeMemberPath = (node) => {
 		return objectPath ? `${objectPath}.${propertyName}` : propertyName;
 	}
 	return "";
+};
+
+// Human-readable target name for an assignment diagnostic: a bare identifier,
+// a dotted member path (`packet.sample`) or an array index (`list[…]`).
+const describeAssignmentTarget = (node) => {
+	if (!node) {
+		return "";
+	}
+	if (node.type === AST_NODE.identifier) {
+		return node.name;
+	}
+	if (node.type === AST_NODE.memberExpression) {
+		return describeMemberPath(node);
+	}
+	if (node.type === AST_NODE.indexExpression) {
+		const objectPath = describeAssignmentTarget(node.object);
+		return objectPath ? `${objectPath}[…]` : "array[…]";
+	}
+	return "";
+};
+
+// A nullable/optional member destination accepts `null` (the same rule as an
+// object literal field), so `item.task = null` stays valid even though the
+// stored field type is non-nullable.
+const isNullAssignableMember = (state, node) => {
+	if (node?.type !== AST_NODE.memberExpression) {
+		return false;
+	}
+	const propertyName = node.property?.name;
+	if (!propertyName) {
+		return false;
+	}
+	const receiverType = resolveReceiverExpressionType(state, node.object);
+	if (!receiverType) {
+		return false;
+	}
+	const definition = resolveObjectFieldDefinition(
+		receiverType,
+		propertyName,
+		state.objectTypes,
+	);
+	return Boolean(definition?.optional) || isNullableType(definition?.type);
 };
 
 const resolveExpectedFunctionFieldSignature = (
@@ -424,34 +482,57 @@ const handleAssignmentExpression = (state, node) => {
 
 	const targetType = isSimpleTarget
 		? state.context.resolveVariableRange(left.name)?.type
-		: null;
+		: state.context.resolveCheckExpressionType(left);
 	state.targetTypeStack.push(targetType);
 
-	if (node.operator === "=") {
-		if (!isSimpleTarget) {
-			return;
-		}
-		const floatContext = FLOAT_TYPES.has(targetType) ? targetType : null;
-		const resolvedValue = evaluateConstant(state.ast, right, floatContext);
+	if (node.operator !== "=") {
+		return;
+	}
 
-		if (resolvedValue !== null) {
-			state.context.checkValueOutOfRange(
-				left.name,
-				resolvedValue,
-				targetType ?? state.wordType,
-				right.loc ?? node.loc,
-			);
-		}
+	// A non-simple destination (a member or an index) is validated like a plain
+	// variable when its type is known: an anonymous shape assigned to a nominal
+	// field/element must be annotated at its declaration, and an incompatible
+	// value is reported instead of emitting invalid C++.
+	const resolvedTargetType =
+		targetType && targetType !== UNRESOLVED_TYPE ? targetType : null;
+	if (!isSimpleTarget && !resolvedTargetType) {
+		return;
+	}
 
-		state.context.checkAssignmentTypeMismatch(
-			left.name,
-			targetType ?? state.wordType,
-			right,
-			floatContext,
+	if (
+		!isSimpleTarget &&
+		isNullLiteralNode(right) &&
+		isNullAssignableMember(state, left)
+	) {
+		return;
+	}
+
+	const targetName = isSimpleTarget
+		? left.name
+		: describeAssignmentTarget(left);
+	const floatContext = FLOAT_TYPES.has(resolvedTargetType)
+		? resolvedTargetType
+		: null;
+	const resolvedValue = evaluateConstant(state.ast, right, floatContext);
+
+	if (resolvedValue !== null) {
+		state.context.checkValueOutOfRange(
+			targetName,
+			resolvedValue,
+			resolvedTargetType ?? state.wordType,
 			right.loc ?? node.loc,
-			state.resolveCallType,
 		);
 	}
+
+	state.context.checkAssignmentTypeMismatch(
+		targetName,
+		resolvedTargetType ?? state.wordType,
+		right,
+		floatContext,
+		right.loc ?? node.loc,
+		state.resolveCallType,
+		!isSimpleTarget,
+	);
 };
 
 const handleUpdateExpression = (state, node) => {

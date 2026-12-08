@@ -1,5 +1,12 @@
-import { AST_NODE, DATA_TYPE, ERROR_CODE, FLOAT_TYPES } from "../constants.js";
+import {
+	AST_NODE,
+	DATA_TYPE,
+	ERROR_CODE,
+	FLOAT_TYPES,
+	UNRESOLVED_TYPE,
+} from "../constants.js";
 import { makeDiagnostic } from "../errors.js";
+import { parseArrayType } from "./arrays.js";
 import { isAsyncTaskType } from "./async-task-type.js";
 import {
 	checkComparisonTypeMismatch,
@@ -12,7 +19,11 @@ import {
 	resolveNarrowedType,
 } from "./narrowing-regions.js";
 import { checkInlineFunctionFieldCapture } from "./object-method-validation.js";
-import { validateObjectAssignment } from "./object-validation.js";
+import { isObjectShapeType } from "./object-shapes.js";
+import {
+	validateArrayLiteralElements,
+	validateObjectAssignment,
+} from "./object-validation.js";
 import { checkTernaryAgainstParam, checkTernaryExpression } from "./ternary.js";
 import {
 	CHARACTER_TYPES,
@@ -137,9 +148,29 @@ export const buildCheckContext = ({
 		floatContext,
 		location,
 		resolveCallType = null,
+		allowContextualFloatTruncation = false,
 	) => {
 		if (isArbitraryUnionType(targetType)) {
 			return;
+		}
+		// An array literal is contextually typed by the declared element type, so
+		// its elements must be validated against it. This is what rejects a shape
+		// value (`[{ … }]`, `[shape]`, `[makeShape()]`) assigned to `Reading[]`
+		// instead of emitting `Array<Object<Reading>>` from a shape.
+		const targetArray = parseArrayType(getNonNullableType(targetType));
+		if (targetArray && rhsNode?.type === AST_NODE.arrayLiteral) {
+			validateArrayLiteralElements(
+				rhsNode,
+				targetArray.elementType,
+				objectTypes,
+				resolveVariableNameType,
+				wordSize,
+				collectLocalBindingNames(rangeScopes),
+				errors,
+				name,
+				allowNullObjectDefaults,
+				resolveCallType,
+			);
 		}
 		if (
 			rhsNode?.type === AST_NODE.objectLiteral &&
@@ -155,6 +186,7 @@ export const buildCheckContext = ({
 					wordSize,
 					localNames,
 					allowNullObjectDefaults,
+					resolveCallType,
 				),
 				...checkInlineFunctionFieldCapture(
 					rhsNode,
@@ -183,18 +215,33 @@ export const buildCheckContext = ({
 					objectTypes,
 				)
 			: null;
+		// The RHS may embed a narrowed member read inside a composite expression
+		// (`reading.value + (1)`): the float/call-aware resolver reports the
+		// inner field as `i16 | null` because it does not understand narrowing.
+		// When the narrowing-aware resolver resolves that same expression to its
+		// non-null form, use it. Every other expression keeps the richer
+		// resolver's type, so shape, float and call context are unchanged.
+		const checkExpressionRhsType = resolveCheckExpressionType(context, rhsNode);
+		const narrowedExpressionType =
+			rhsType &&
+			isNullableType(rhsType) &&
+			checkExpressionRhsType &&
+			checkExpressionRhsType !== UNRESOLVED_TYPE &&
+			!isNullableType(checkExpressionRhsType)
+				? checkExpressionRhsType
+				: rhsType;
 		// A member read narrowed by `!= null` behaves as its non-null type, so a
 		// typed declaration (`const x: f32 = obj.field`) accepts it inside the
 		// narrowed region exactly like a bare identifier.
 		const narrowedRhsType =
 			rhsNode?.type === AST_NODE.memberExpression
 				? resolveNarrowedType(
-						rhsType,
+						narrowedExpressionType,
 						getNarrowingKey(rhsNode),
 						rhsNode.loc,
 						narrowingRegions,
 					)
-				: rhsType;
+				: narrowedExpressionType;
 
 		if (
 			narrowedRhsType &&
@@ -225,6 +272,24 @@ export const buildCheckContext = ({
 		const nonNullCallRhs = callAwareRhsType
 			? getNonNullableType(callAwareRhsType)
 			: null;
+		// An anonymous shape is never rebuilt into a nominal object type: the
+		// user has to annotate the literal at its declaration so codegen emits the
+		// target struct directly. A direct annotated literal (`const x: T = { … }`)
+		// is validated by `validateObjectAssignment` and stays accepted.
+		if (
+			rhsNode?.type !== AST_NODE.objectLiteral &&
+			(isObjectShapeType(nonNullRhs) || isObjectShapeType(nonNullCallRhs)) &&
+			objectTypes?.[nonNullTarget]?.fields
+		) {
+			errors.push(
+				makeDiagnostic({
+					code: ERROR_CODE.objectLiteralRequiresAnnotation,
+					params: { type: nonNullTarget },
+					location,
+				}),
+			);
+			return;
+		}
 		const taskRhsType = isAsyncTaskType(nonNullRhs)
 			? narrowedRhsType
 			: isAsyncTaskType(nonNullCallRhs)
@@ -278,7 +343,11 @@ export const buildCheckContext = ({
 			}
 		}
 
-		if (isExplicitFloatCast(rhsNode) && INTEGER_TYPES.has(nonNullTarget)) {
+		if (
+			isExplicitFloatCast(rhsNode) &&
+			INTEGER_TYPES.has(nonNullTarget) &&
+			!allowContextualFloatTruncation
+		) {
 			errors.push(
 				makeDiagnostic({
 					code: ERROR_CODE.explicitFloatInIntContext,
@@ -416,6 +485,7 @@ export const buildCheckContext = ({
 	const context = {
 		errors,
 		objectTypes,
+		ast,
 		libEnumTypeNames,
 		libEnumMemberToType,
 		libEnumMembersByType,

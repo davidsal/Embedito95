@@ -13,6 +13,7 @@ export const collectUserFunctionReturnTypes = (
 	wordSize,
 	objectTypes,
 	resolveImportedFunction = null,
+	narrowingRegions = null,
 ) => {
 	const returnTypes = new Map();
 
@@ -26,6 +27,7 @@ export const collectUserFunctionReturnTypes = (
 			ast,
 			objectTypes,
 			resolveImportedFunction,
+			narrowingRegions,
 		);
 		const declaredType = declaration.init.returnType?.name;
 		const type = declaredType ?? inferred.type;
@@ -145,6 +147,7 @@ export const resolveProjectTypes = (
 		wordSize,
 		objectTypes,
 		resolveLibraryFunction,
+		narrowingRegions,
 	);
 	let callTypes = wrapAsyncCallTypes(ast, userFunctionReturnTypes);
 	variableTypes = collectVariableTypes(
@@ -163,6 +166,7 @@ export const resolveProjectTypes = (
 		wordSize,
 		objectTypes,
 		resolveLibraryFunction,
+		narrowingRegions,
 	);
 	callTypes = wrapAsyncCallTypes(ast, userFunctionReturnTypes);
 	variableTypes = collectVariableTypes(

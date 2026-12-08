@@ -84,6 +84,7 @@ const resolveFunctionValueType = (initializer, context) => {
 			context.hoverWordSize,
 			context.syntaxTree,
 			context.objectTypes,
+			context.narrowingRegions,
 		);
 	}
 
@@ -201,6 +202,7 @@ const buildFunctionHover = (context, functionExpression) => {
 		context.hoverWordSize,
 		context.syntaxTree,
 		context.objectTypes,
+		context.narrowingRegions,
 	);
 
 	if (!signature) {

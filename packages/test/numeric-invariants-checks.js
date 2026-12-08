@@ -19,6 +19,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
 	check,
+	ERROR_CODE,
 	inferLiteralType,
 	isAssignableTo,
 	parse,
@@ -280,6 +281,243 @@ const checkAssignabilityDoesNotPromote = () => {
 	];
 };
 
+// INV-8…INV-11 pin the natural-inference routes added by T-066. They use the
+// same invariant contract: a regression that widens everything to `f64`, that
+// narrows a merged return to `i8`/`void`, or that accepts a bare `null`
+// initializer must make them fail.
+const RETURN_INFERENCE_INVARIANT_SOURCE = [
+	"type Reading = { value: i16 | null }",
+	"type Sample = { celsius: f32 | null, wide: f64 | null }",
+	"type FloatBox = { ratio: f32 }",
+	"type WideBox = { ratio: f64 }",
+	"const nullish = (reading: Reading) => {",
+	"    const merged = reading.value ?? -1",
+	"    return merged",
+	"}",
+	"const widen = (a: i16) => {",
+	"    return a > 0 ? -1 : a",
+	"}",
+	"const celsius = (sample: Sample) => {",
+	"    if (sample.celsius == null) {",
+	"        return 0.0",
+	"    }",
+	"    return sample.celsius",
+	"}",
+	"const wide = (sample: Sample) => {",
+	"    if (sample.wide == null) {",
+	"        return 0.0",
+	"    }",
+	"    return sample.wide",
+	"}",
+	"const scaleFloat = (box: FloatBox) => {",
+	"    const floatResult: f32 = box.ratio + 1.0",
+	"    return floatResult",
+	"}",
+	"const scaleWide = (box: WideBox) => {",
+	"    const wideResult: f64 = box.ratio + 1.0",
+	"    return wideResult",
+	"}",
+	"const setup = () => {}",
+	"const main = () => { setup() }",
+	"main()",
+].join("\n");
+
+// INV-11 pins the B+ natural-inference contract from T-066: a literal annotated
+// directly at its declaration (or field/argument) is emitted as the target
+// struct with lossless numeric widening and NO handle rebuild, while the same
+// shape without an annotation is rejected with `objectLiteralRequiresAnnotation`
+// instead of being converted structurally. This replaces the old INV-11, which
+// asserted the structural `Object<T>` rebuild that B+ removed; the invariant's
+// intent (no lossy narrowing, no extra heap) is preserved by the annotated
+// form.
+const STRUCTURAL_INVARIANT_SOURCE = [
+	"type Wide = { value: i16 }",
+	"type Reading = { value: i16 | null, label: string }",
+	"type Packet = { sample: Reading }",
+	"const buildWide = () => {",
+	"    const wide: Wide = { value: 5 }",
+	"    return wide",
+	"}",
+	"const buildPacket = () => {",
+	'    const reading: Reading = { value: 5, label: "ok" }',
+	"    const packet: Packet = { sample: reading }",
+	"    return packet",
+	"}",
+	"const setup = () => {}",
+	"const main = () => { setup() }",
+	"main()",
+].join("\n");
+
+const STRUCTURAL_REJECTED_SOURCE = [
+	"type Reading = { value: i16 | null, label: string }",
+	"type Packet = { sample: Reading }",
+	"const buildPacket = () => {",
+	'    const reading = { value: 5, label: "ok" }',
+	"    const packet: Packet = { sample: reading }",
+	"    return packet",
+	"}",
+	"const setup = () => {}",
+	"const main = () => { setup() }",
+	"main()",
+].join("\n");
+
+const NULL_INITIALIZER_INVALID_SOURCE = [
+	"const setup = () => {}",
+	"const main = () => {",
+	"    let missing = null",
+	"    setup()",
+	"}",
+	"main()",
+].join("\n");
+
+const NULL_INITIALIZER_VALID_SOURCE = [
+	"const setup = () => {}",
+	"const main = () => {",
+	"    let count: i16 | null = null",
+	"    const bytes: u8[] | null = null",
+	"    setup()",
+	"}",
+	"main()",
+].join("\n");
+
+const analyzeProgram = (source, platform) => {
+	const { ast } = buildProgram(source);
+	const { errors, variableTypes } = check(ast, { wordSize: 16 });
+	const cpp = generateFor(ast, source, platform);
+	return { errors, variableTypes, cpp };
+};
+
+const countErrorCode = (errors, code) => {
+	return errors.filter((error) => {
+		return error.code === code;
+	}).length;
+};
+
+const countOccurrences = (text, needle) => {
+	return text.split(needle).length - 1;
+};
+
+const checkReturnInferenceInvariants = () => {
+	const avr = analyzeProgram(RETURN_INFERENCE_INVARIANT_SOURCE, AVR_PLATFORM);
+	const native = analyzeProgram(
+		RETURN_INFERENCE_INVARIANT_SOURCE,
+		NATIVE_PLATFORM,
+	);
+	return [
+		expectEqual(
+			"INV-8: a `??` over a nullable i16 member returns i16, never void/i8/f64",
+			avr.variableTypes.get("merged") === "i16" &&
+				avr.cpp.includes("i16 nullish(") &&
+				!avr.cpp.includes("void nullish(") &&
+				!avr.cpp.includes("i8 nullish(") &&
+				!avr.cpp.includes("f64 nullish("),
+			true,
+		),
+		expectEqual(
+			"INV-8: a union of i8 and i16 return branches stays i16 without narrowing",
+			avr.cpp.includes("i16 widen(") &&
+				!avr.cpp.includes("i8 widen(") &&
+				countErrorCode(avr.errors, ERROR_CODE.incompatibleReturnTypes) === 0,
+			true,
+		),
+		expectEqual(
+			"INV-8: a narrowed f32 member returns f32, never f64 or void",
+			avr.cpp.includes("f32 celsius(") &&
+				!avr.cpp.includes("f64 celsius(") &&
+				!avr.cpp.includes("void celsius("),
+			true,
+		),
+		expectEqual(
+			"INV-8: a narrowed f64 member returns f64 on AVR and native",
+			avr.cpp.includes("f64 wide(") && native.cpp.includes("f64 wide("),
+			true,
+		),
+	];
+};
+
+const checkMemberFloatContextInvariant = () => {
+	const avr = analyzeProgram(RETURN_INFERENCE_INVARIANT_SOURCE, AVR_PLATFORM);
+	const floatLine = findLine(avr.cpp, "floatResult");
+	const wideLine = findLine(avr.cpp, "wideResult");
+	return [
+		expectEqual(
+			"INV-9: an f32 member operand in an f32 context stays f32, never f64",
+			avr.variableTypes.get("floatResult") === "f32" &&
+				floatLine !== null &&
+				floatLine.includes("f32") &&
+				!floatLine.includes("f64"),
+			true,
+		),
+		expectEqual(
+			"INV-9: an f64 member operand keeps f64",
+			avr.variableTypes.get("wideResult") === "f64" &&
+				wideLine !== null &&
+				wideLine.includes("f64"),
+			true,
+		),
+	];
+};
+
+const checkNullInitializerInvariant = () => {
+	const invalid = analyzeProgram(NULL_INITIALIZER_INVALID_SOURCE, AVR_PLATFORM);
+	const valid = analyzeProgram(NULL_INITIALIZER_VALID_SOURCE, AVR_PLATFORM);
+	return [
+		expectEqual(
+			"INV-10: a bare `let x = null` requires an explicit annotation",
+			countErrorCode(invalid.errors, ERROR_CODE.nullInitializerTypeAnnotation),
+			1,
+		),
+		expectEqual(
+			"INV-10: an annotated nullable declaration accepts `null`",
+			countErrorCode(valid.errors, ERROR_CODE.nullInitializerTypeAnnotation),
+			0,
+		),
+	];
+};
+
+const checkStructuralLiteralInvariant = () => {
+	const avr = analyzeProgram(STRUCTURAL_INVARIANT_SOURCE, AVR_PLATFORM);
+	const rejected = analyzeProgram(STRUCTURAL_REJECTED_SOURCE, AVR_PLATFORM);
+	return [
+		expectEqual(
+			"INV-11: an object literal annotated at its declaration is accepted",
+			countErrorCode(avr.errors, ERROR_CODE.objectLiteralRequiresAnnotation),
+			0,
+		),
+		expectEqual(
+			"INV-11: the annotated literal emits the target struct with lossless widening",
+			avr.cpp.includes("Reading{ nullable<i16>{ false, 5 }") &&
+				!avr.cpp.includes("nullable<i8>"),
+			true,
+		),
+		expectEqual(
+			"INV-11: the annotated literal does not rebuild the handle or allocate",
+			!avr.cpp.includes("Ref::emplace") && !avr.cpp.includes("malloc"),
+			true,
+		),
+		expectEqual(
+			"INV-11: each annotated declaration constructs its handle exactly once",
+			countOccurrences(avr.cpp, "core_object::Object<Wide>(") === 1 &&
+				countOccurrences(avr.cpp, "core_object::Object<Reading>(") === 1 &&
+				countOccurrences(avr.cpp, "core_object::Object<Packet>(") === 1,
+			true,
+		),
+		expectEqual(
+			"INV-11: a widened object field keeps the declared i16 storage in C++",
+			avr.cpp.includes("struct Wide {") && avr.cpp.includes("i16 value;"),
+			true,
+		),
+		expectEqual(
+			"INV-11: an unannotated shape assigned to a nominal type is rejected",
+			countErrorCode(
+				rejected.errors,
+				ERROR_CODE.objectLiteralRequiresAnnotation,
+			),
+			1,
+		),
+	];
+};
+
 const readFixture = () => {
 	return JSON.parse(readFileSync(FIXTURE_PATH, "utf8"));
 };
@@ -361,6 +599,10 @@ export const runNumericInvariantChecks = async () => {
 		...checkIntegerFirstInvariants(),
 		...checkFieldDoesNotReclassifyExpression(),
 		...checkAssignabilityDoesNotPromote(),
+		...checkReturnInferenceInvariants(),
+		...checkMemberFloatContextInvariant(),
+		...checkNullInitializerInvariant(),
+		...checkStructuralLiteralInvariant(),
 		...runNumericBaselineGate(),
 	];
 };
