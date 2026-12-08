@@ -202,41 +202,175 @@ const isVoidExpression = (state, node, localFunctions, inlineAwaitNames) => {
 	);
 };
 
-const checkVoidArguments = (state, node, localFunctions, inlineAwaitNames) => {
-	for (const argument of node.arguments ?? []) {
-		if (!isVoidExpression(state, argument, localFunctions, inlineAwaitNames)) {
-			continue;
-		}
-		state.errors.push(
-			makeDiagnostic({
-				code: ERROR_CODE.voidArgument,
-				params: {},
-				location: argument.loc,
-			}),
-		);
-	}
-};
-
-// A `void` call cannot be an array literal element either: the element type is
-// inferred from the (absent) value, which would emit an invalid element. The
-// diagnostic anchors on the offending element, like an argument.
-const checkVoidArrayElements = (
+// A `void` operand can be hidden inside a larger expression: `(await work()) + 1`
+// is a void sum even though the whole binary expression is what gets consumed.
+// Walk the value-propagating subexpressions (operators, conditionals, array
+// elements and parentheses) looking for the innermost `void` operand, so the
+// diagnostic can anchor on the offending subexpression rather than on the
+// consumer. A value-returning call is a boundary: its own arguments are checked
+// when that call node is visited, not propagated as the call's result.
+const findVoidSubexpression = (
 	state,
 	node,
 	localFunctions,
 	inlineAwaitNames,
 ) => {
-	for (const element of node.elements ?? []) {
-		if (!isVoidExpression(state, element, localFunctions, inlineAwaitNames)) {
+	if (!node || typeof node !== "object") {
+		return null;
+	}
+	if (node.type === AST_NODE.parenthesizedExpression) {
+		return findVoidSubexpression(
+			state,
+			node.expression,
+			localFunctions,
+			inlineAwaitNames,
+		);
+	}
+	if (isVoidExpression(state, node, localFunctions, inlineAwaitNames)) {
+		return node;
+	}
+	if (node.type === AST_NODE.unaryExpression) {
+		return findVoidSubexpression(
+			state,
+			node.argument,
+			localFunctions,
+			inlineAwaitNames,
+		);
+	}
+	if (node.type === AST_NODE.binaryExpression) {
+		// A comparison yields a boolean, so a `void` inside it is a comparison
+		// misuse (reported by `checkVoidComparisonOperands`), never a void value.
+		if (COMPARISON_OPERATORS.has(node.operator)) {
+			return null;
+		}
+		return (
+			findVoidSubexpression(
+				state,
+				node.left,
+				localFunctions,
+				inlineAwaitNames,
+			) ??
+			findVoidSubexpression(state, node.right, localFunctions, inlineAwaitNames)
+		);
+	}
+	if (node.type === AST_NODE.conditionalExpression) {
+		return (
+			findVoidSubexpression(
+				state,
+				node.consequent,
+				localFunctions,
+				inlineAwaitNames,
+			) ??
+			findVoidSubexpression(
+				state,
+				node.alternate,
+				localFunctions,
+				inlineAwaitNames,
+			)
+		);
+	}
+	if (node.type === AST_NODE.arrayLiteral) {
+		for (const element of node.elements ?? []) {
+			const found = findVoidSubexpression(
+				state,
+				element,
+				localFunctions,
+				inlineAwaitNames,
+			);
+			if (found) {
+				return found;
+			}
+		}
+		return null;
+	}
+	// `nothing()[0]` indexes the void result; the `void` is the receiver.
+	if (node.type === AST_NODE.indexExpression) {
+		return (
+			findVoidSubexpression(
+				state,
+				node.object,
+				localFunctions,
+				inlineAwaitNames,
+			) ??
+			findVoidSubexpression(state, node.index, localFunctions, inlineAwaitNames)
+		);
+	}
+	// `{ field: nothing() }` stores the void result as a property value.
+	if (node.type === AST_NODE.objectLiteral) {
+		for (const property of node.properties ?? []) {
+			const found = findVoidSubexpression(
+				state,
+				property.value,
+				localFunctions,
+				inlineAwaitNames,
+			);
+			if (found) {
+				return found;
+			}
+		}
+	}
+	return null;
+};
+
+// Report a void misuse at the offending subexpression. The shared `reported`
+// set avoids consuming the same `void` node twice: a nested array argument is
+// reached both from the outer call and from the array literal itself.
+const reportVoidMisuse = (state, code, params, offendingNode, reported) => {
+	if (reported.has(offendingNode)) {
+		return;
+	}
+	reported.add(offendingNode);
+	state.errors.push(
+		makeDiagnostic({
+			code,
+			params,
+			location: offendingNode.loc,
+		}),
+	);
+};
+
+const checkVoidArguments = (
+	state,
+	node,
+	localFunctions,
+	inlineAwaitNames,
+	reported,
+) => {
+	for (const argument of node.arguments ?? []) {
+		const offending = findVoidSubexpression(
+			state,
+			argument,
+			localFunctions,
+			inlineAwaitNames,
+		);
+		if (!offending) {
 			continue;
 		}
-		state.errors.push(
-			makeDiagnostic({
-				code: ERROR_CODE.voidArgument,
-				params: {},
-				location: element.loc,
-			}),
+		reportVoidMisuse(state, ERROR_CODE.voidArgument, {}, offending, reported);
+	}
+};
+
+// A `void` call cannot be an array literal element either: the element type is
+// inferred from the (absent) value, which would emit an invalid element. The
+// diagnostic anchors on the offending element/subexpression, like an argument.
+const checkVoidArrayElements = (
+	state,
+	node,
+	localFunctions,
+	inlineAwaitNames,
+	reported,
+) => {
+	for (const element of node.elements ?? []) {
+		const offending = findVoidSubexpression(
+			state,
+			element,
+			localFunctions,
+			inlineAwaitNames,
 		);
+		if (!offending) {
+			continue;
+		}
+		reportVoidMisuse(state, ERROR_CODE.voidArgument, {}, offending, reported);
 	}
 };
 
@@ -245,20 +379,27 @@ const checkVoidComparisonOperands = (
 	node,
 	localFunctions,
 	inlineAwaitNames,
+	reported,
 ) => {
 	if (!COMPARISON_OPERATORS.has(node.operator)) {
 		return;
 	}
 	for (const operand of [node.left, node.right]) {
-		if (!isVoidExpression(state, operand, localFunctions, inlineAwaitNames)) {
+		const offending = findVoidSubexpression(
+			state,
+			operand,
+			localFunctions,
+			inlineAwaitNames,
+		);
+		if (!offending) {
 			continue;
 		}
-		state.errors.push(
-			makeDiagnostic({
-				code: ERROR_CODE.voidComparison,
-				params: { operator: node.operator },
-				location: node.loc,
-			}),
+		reportVoidMisuse(
+			state,
+			ERROR_CODE.voidComparison,
+			{ operator: node.operator },
+			offending,
+			reported,
 		);
 	}
 };
@@ -266,10 +407,17 @@ const checkVoidComparisonOperands = (
 export const checkVoidValueUsage = (state) => {
 	const localFunctions = collectLocalFunctionExpressions(state.ast);
 	const inlineAwaitNames = collectInlineAwaitNames(state.ast);
+	const reported = new Set();
 	walk(state.ast, {
 		enter: (node) => {
 			if (node.type === AST_NODE.callExpression) {
-				checkVoidArguments(state, node, localFunctions, inlineAwaitNames);
+				checkVoidArguments(
+					state,
+					node,
+					localFunctions,
+					inlineAwaitNames,
+					reported,
+				);
 				return;
 			}
 			if (node.type === AST_NODE.binaryExpression) {
@@ -278,11 +426,18 @@ export const checkVoidValueUsage = (state) => {
 					node,
 					localFunctions,
 					inlineAwaitNames,
+					reported,
 				);
 				return;
 			}
 			if (node.type === AST_NODE.arrayLiteral) {
-				checkVoidArrayElements(state, node, localFunctions, inlineAwaitNames);
+				checkVoidArrayElements(
+					state,
+					node,
+					localFunctions,
+					inlineAwaitNames,
+					reported,
+				);
 			}
 		},
 	});

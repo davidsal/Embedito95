@@ -19,8 +19,9 @@ import {
 	resolveNarrowedType,
 } from "./narrowing-regions.js";
 import { checkInlineFunctionFieldCapture } from "./object-method-validation.js";
-import { isObjectShapeType } from "./object-shapes.js";
+import { decodeFunctionType, isObjectShapeType } from "./object-shapes.js";
 import {
+	isTypeAssignableTo,
 	validateArrayLiteralElements,
 	validateObjectAssignment,
 } from "./object-validation.js";
@@ -74,6 +75,7 @@ export const buildCheckContext = ({
 	enumTypes,
 	functionDefinitions,
 	resolveImportedName,
+	resolveImportedFunction,
 	wordSize,
 	resolveCallType,
 	narrowingRegions,
@@ -104,7 +106,10 @@ export const buildCheckContext = ({
 			return ranged;
 		}
 		const type = variableTypes.resolve(name, loc);
-		return type && (objectTypes[type] || isAsyncTaskType(type))
+		return type &&
+			(objectTypes[type] ||
+				isAsyncTaskType(type) ||
+				Boolean(parseArrayType(type)))
 			? type
 			: undefined;
 	};
@@ -149,6 +154,7 @@ export const buildCheckContext = ({
 		location,
 		resolveCallType = null,
 		allowContextualFloatTruncation = false,
+		functionSignatureOwnedByFieldPass = false,
 	) => {
 		if (isArbitraryUnionType(targetType)) {
 			return;
@@ -170,6 +176,9 @@ export const buildCheckContext = ({
 				name,
 				allowNullObjectDefaults,
 				resolveCallType,
+				enumTypes,
+				ast,
+				resolveImportedFunction,
 			);
 		}
 		if (
@@ -187,6 +196,9 @@ export const buildCheckContext = ({
 					localNames,
 					allowNullObjectDefaults,
 					resolveCallType,
+					enumTypes,
+					ast,
+					resolveImportedFunction,
 				),
 				...checkInlineFunctionFieldCapture(
 					rhsNode,
@@ -355,6 +367,45 @@ export const buildCheckContext = ({
 				}),
 			);
 			return;
+		}
+
+		// A member/index assignment to a function slot is owned by the dedicated
+		// function-field pass, which reports the richer `functionFieldSignatureMismatch`
+		// (expected vs found signature and the offending parameter/return). Comparing
+		// the signatures here too would emit a second, redundant `assignmentTypeMismatch`.
+		if (
+			functionSignatureOwnedByFieldPass &&
+			decodeFunctionType(getNonNullableType(targetType)) &&
+			narrowedRhsType &&
+			decodeFunctionType(getNonNullableType(narrowedRhsType))
+		) {
+			return;
+		}
+
+		// The single assignability rule also covers every destination that is not
+		// an object/array literal (those are contextually typed by their own
+		// pass): a member/index assignment or a plain declaration never stores a
+		// boolean, an array, a different struct or a nullable value into a
+		// non-nullable target. Shape values are handled above, and an unknown
+		// type pair stays silent inside `isTypeAssignableTo`.
+		if (
+			rhsNode?.type !== AST_NODE.objectLiteral &&
+			rhsNode?.type !== AST_NODE.arrayLiteral &&
+			!isNullLiteralNode(rhsNode) &&
+			narrowedRhsType &&
+			!isTypeAssignableTo(targetType, narrowedRhsType, objectTypes)
+		) {
+			errors.push(
+				makeDiagnostic({
+					code: ERROR_CODE.assignmentTypeMismatch,
+					params: {
+						name: name ?? "?",
+						type: targetType,
+						rhsType: narrowedRhsType,
+					},
+					location,
+				}),
+			);
 		}
 	};
 

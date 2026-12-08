@@ -3236,16 +3236,30 @@ const checkNarrowedMemberBinaryAssignmentAccepted = () => {
 };
 
 const checkNarrowedMemberCompoundAssignmentAccepted = () => {
-	const { mismatches } = analyzeMemberAssignment(
+	const source = buildUseProgram(
 		MEMBER_ASSIGNMENT_DECLARATIONS,
 		"reading: Reading",
 		["    if (reading.value != null) {", "        reading.value += 1", "    }"],
 	);
-	return expectEqual(
-		"a compound assignment to a narrowed member is accepted",
-		mismatches,
-		0,
-	);
+	const { ast, errors } = analyze(source);
+	const main = generateProgram(source, ast);
+	return [
+		expectEqual(
+			"a compound assignment to a narrowed member is accepted",
+			countByCode(errors, ASSIGNMENT_TYPE_MISMATCH),
+			0,
+		),
+		expectEqual(
+			"codegen unwraps the nullable payload on the compound assignment",
+			main.includes("reading->value.value += 1;"),
+			true,
+		),
+		expectEqual(
+			"codegen never writes through the bare nullable on the compound assignment",
+			main.includes("reading->value += 1;"),
+			false,
+		),
+	];
 };
 
 const checkNarrowedNestedMemberBinaryAssignmentAccepted = () => {

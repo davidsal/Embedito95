@@ -5,6 +5,13 @@ import { splitUnionTypes } from "./types.js";
 // fits some member of the declared union. Splitting the actual type matters for
 // nullable returns: `_X | null` into `_X | null` must be accepted, while
 // `u8 | null` into `u8` must still be rejected.
+//
+// This is intentionally NOT routed through `isTypeAssignableTo`: returns are
+// inferred as whole unions (the function may return `i8 | i16`) and checked
+// member-by-member against the declared union, and literal returns are checked
+// by value (`containsType`/`isValueAssignable`). The type-only predicate takes
+// a single source type and cannot reproduce that union/literal split, so it is
+// kept here as the dedicated return pass. (See MT29.)
 const isValueAssignableToType = (annotation, type, value) => {
 	const declaredMembers = splitUnionTypes(annotation);
 	const isLiteral =

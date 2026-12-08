@@ -40,6 +40,8 @@ export const checkFunctionReturnTypes = (
 	objectTypes,
 	errors,
 	narrowingRegions,
+	enumTypes = null,
+	resolveImportedFunction = null,
 ) => {
 	if (!functionExpression) {
 		return;
@@ -137,6 +139,9 @@ export const checkFunctionReturnTypes = (
 			null,
 			false,
 			resolveCallType,
+			enumTypes,
+			ast,
+			resolveImportedFunction,
 		);
 
 		if (fieldErrors.length > 0) {

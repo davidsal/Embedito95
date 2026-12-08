@@ -64,13 +64,33 @@ const resolveMemberExpressionType = (context, node) => {
 	return node.object?.type === AST_NODE.identifier ? UNRESOLVED_TYPE : null;
 };
 
-// A method call whose receiver is an inline literal (`{ run: () => {} }.run()`)
-// has no variable to read its type from: resolve the literal's anonymous shape
-// with the same inference the object initializer uses, so the method return type
-// is visible to the call-aware resolvers (void checks, comparisons). Every other
+// A member read is rooted at an inline literal when any of its receivers is an
+// object literal (`{ nested: { run } }.nested`, `{ nested }.nested.run`), which
+// means no variable holds the anonymous shape and the shape must be inferred.
+const isLiteralRootedReceiver = (node) => {
+	if (!node) {
+		return false;
+	}
+	if (node.type === AST_NODE.objectLiteral) {
+		return true;
+	}
+	if (node.type === AST_NODE.parenthesizedExpression) {
+		return isLiteralRootedReceiver(node.expression);
+	}
+	if (node.type === AST_NODE.memberExpression) {
+		return isLiteralRootedReceiver(node.object);
+	}
+	return false;
+};
+
+// A method call whose receiver is an inline literal (`{ run: () => {} }.run()`),
+// or a nested member of one (`{ nested: { run } }.nested.run()`), has no
+// variable to read its type from: resolve the literal's anonymous shape with the
+// same inference the object initializer uses, so the method return type is
+// visible to the call-aware resolvers (void checks, comparisons). Every other
 // receiver keeps the lighter `resolveCheckExpressionType` path.
 const resolveCallReceiverType = (context, node) => {
-	if (node?.type === AST_NODE.objectLiteral) {
+	if (isLiteralRootedReceiver(node)) {
 		return resolveExpressionType(
 			context.resolveVariableTypeAt,
 			node,

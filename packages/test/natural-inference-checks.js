@@ -94,6 +94,13 @@ const findDiagnostic = (diagnostics, code) => {
 	});
 };
 
+const countAssignmentMismatches = (declarations, bodyLine) => {
+	return countByCode(
+		analyze(buildTypeProgram(declarations, [bodyLine])).errors,
+		ERROR_CODE.assignmentTypeMismatch,
+	);
+};
+
 const checkLetNullRequiresAnnotation = () => {
 	const source = buildProgram(["let missing = null"]);
 	const { errors } = analyze(source);
@@ -745,6 +752,852 @@ const checkShapeDiagnosticsInEditor = async () => {
 	];
 };
 
+// MT25 — one generic assignability rule covers every destination. These cases
+// exercise the five blockers: method values, null array elements, non-literal
+// primitive elements, nested shape arrays and member/index assignments.
+const checkMethodValueRequiresFunction = () => {
+	const nullMethod = analyze(
+		buildActionProgram(
+			"const action: Action = { run: null }",
+			"const use = () => { action.run() }",
+		),
+	);
+	const literalMethod = analyze(
+		buildActionProgram(
+			"const action: Action = { run: 5 }",
+			"const use = () => { action.run() }",
+		),
+	);
+	const functionMethod = analyze(
+		buildActionProgram(
+			"const action: Action = { run: () => {} }",
+			"const use = () => { action.run() }",
+		),
+	);
+	return [
+		expectEqual(
+			"`null` is rejected as a method value",
+			countByCode(nullMethod.errors, ERROR_CODE.objectFieldTypeMismatch),
+			1,
+		),
+		expectEqual(
+			"a non-function literal is rejected as a method value",
+			countByCode(literalMethod.errors, ERROR_CODE.objectFieldTypeMismatch),
+			1,
+		),
+		expectEqual(
+			"a function expression is accepted as a method value",
+			countByCode(functionMethod.errors, ERROR_CODE.objectFieldTypeMismatch),
+			0,
+		),
+	];
+};
+
+// Regressions from MT25: `char` and `string` are distinct storage types. A
+// `string` value in a `char` field (or `char[]` element) must be rejected, and
+// each type still accepts itself.
+const CHAR_STRING_DECLARATIONS = ["type Box = { c: char }"];
+
+const checkCharAndStringAreNotInterchangeable = () => {
+	const stringVariableField = analyze(
+		buildTypeProgram(CHAR_STRING_DECLARATIONS, [
+			'const text = "x"',
+			"const box: Box = { c: text }",
+		]),
+	);
+	const stringLiteralField = analyze(
+		buildTypeProgram(CHAR_STRING_DECLARATIONS, ['const box: Box = { c: "x" }']),
+	);
+	const stringInCharArray = analyze(
+		buildTypeProgram([], ['const text = "x"', "const list: char[] = [text]"]),
+	);
+	const charField = analyze(
+		buildTypeProgram(CHAR_STRING_DECLARATIONS, [
+			"const letter: char = 'a'",
+			"const box: Box = { c: letter }",
+		]),
+	);
+	const charArray = analyze(
+		buildTypeProgram(
+			[],
+			["const letter: char = 'a'", "const list: char[] = [letter]"],
+		),
+	);
+	const stringField = analyze(
+		buildTypeProgram(
+			["type Label = { text: string }"],
+			['const text = "x"', "const label: Label = { text: text }"],
+		),
+	);
+	return [
+		expectEqual(
+			"a `string` variable in a `char` field is rejected",
+			countByCode(
+				stringVariableField.errors,
+				ERROR_CODE.objectFieldTypeMismatch,
+			),
+			1,
+		),
+		expectEqual(
+			"a `string` literal in a `char` field is rejected",
+			countByCode(
+				stringLiteralField.errors,
+				ERROR_CODE.objectFieldTypeMismatch,
+			),
+			1,
+		),
+		expectEqual(
+			"a `string` variable in a `char[]` element is rejected",
+			countByCode(stringInCharArray.errors, ERROR_CODE.assignmentTypeMismatch),
+			1,
+		),
+		expectEqual(
+			"a `char` value in a `char` field is accepted",
+			countByCode(charField.errors, ERROR_CODE.objectFieldTypeMismatch),
+			0,
+		),
+		expectEqual(
+			"a `char` value in a `char[]` element is accepted",
+			countByCode(charArray.errors, ERROR_CODE.assignmentTypeMismatch),
+			0,
+		),
+		expectEqual(
+			"a `string` value in a `string` field is accepted",
+			countByCode(stringField.errors, ERROR_CODE.objectFieldTypeMismatch),
+			0,
+		),
+	];
+};
+
+// Regression from MT25: a variable holding a known non-function value cannot
+// fill a method slot. It would emit `Action{ n }` for a function-pointer field.
+// Callbacks, function variables and aliases stay accepted.
+const checkMethodAnnotatedWithNonFunctionVariable = () => {
+	const numeric = analyze(
+		buildActionProgram("const n = 5", "const action: Action = { run: n }"),
+	);
+	const boolean = analyze(
+		buildActionProgram(
+			"const flag = true",
+			"const action: Action = { run: flag }",
+		),
+	);
+	const text = analyze(
+		buildActionProgram(
+			'const text = "x"',
+			"const action: Action = { run: text }",
+		),
+	);
+	const functionVariable = analyze(
+		buildActionProgram(
+			"const run = () => {}",
+			"const action: Action = { run: run }",
+		),
+	);
+	const functionAlias = analyze(
+		buildActionProgram(
+			"const run = () => {}",
+			"const alias = run",
+			"const action: Action = { run: alias }",
+		),
+	);
+	return [
+		expectEqual(
+			"a numeric variable is rejected as a method value",
+			countByCode(numeric.errors, ERROR_CODE.objectFieldTypeMismatch),
+			1,
+		),
+		expectEqual(
+			"a boolean variable is rejected as a method value",
+			countByCode(boolean.errors, ERROR_CODE.objectFieldTypeMismatch),
+			1,
+		),
+		expectEqual(
+			"a string variable is rejected as a method value",
+			countByCode(text.errors, ERROR_CODE.objectFieldTypeMismatch),
+			1,
+		),
+		expectEqual(
+			"a function variable is accepted as a method value",
+			countByCode(functionVariable.errors, ERROR_CODE.objectFieldTypeMismatch),
+			0,
+		),
+		expectEqual(
+			"a function alias is accepted as a method value",
+			countByCode(functionAlias.errors, ERROR_CODE.objectFieldTypeMismatch),
+			0,
+		),
+	];
+};
+
+const HANDLER_DECLARATIONS = ["type Handler = { run: (value: i16) => i16 }"];
+
+const buildHandlerProgram = (bodyLines) => {
+	return [
+		...HANDLER_DECLARATIONS,
+		...bodyLines,
+		"const setup = () => {}",
+		"const main = () => { setup() }",
+		"main()",
+	].join("\n");
+};
+
+// F-532: a method slot lowers to a C function pointer, so an inline method (and
+// the method of a factory-returned literal) must match the declared signature
+// exactly. The checker compares the inline parameters and its declared return
+// type; an unannotated return stays inferred by the return pass. A mismatching
+// slot is reported before codegen, so the invalid C++ (`i16 (*run)(i16)` fed by
+// an `i16 run(u8)`) is never produced as an accepted program.
+const checkMethodSlotSignatureMismatch = () => {
+	const literalWrongSource = buildHandlerProgram([
+		"const handler: Handler = { run: (value: u8) => { return value } }",
+	]);
+	const literalWrong = analyze(literalWrongSource);
+	const literalRightSource = buildHandlerProgram([
+		"const handler: Handler = { run: (value: i16) => { return value } }",
+	]);
+	const literalRight = analyze(literalRightSource);
+	const literalReturnWrong = analyze(
+		buildHandlerProgram([
+			"const handler: Handler = { run: (value: i16): u8 => { return value } }",
+		]),
+	);
+	const factoryWrong = analyze(
+		buildHandlerProgram([
+			"const makeHandler = (): Handler => {",
+			"    return { run: (value: u8) => { return value } }",
+			"}",
+			"const handler: Handler = makeHandler()",
+		]),
+	);
+	const factoryRight = analyze(
+		buildHandlerProgram([
+			"const makeHandler = (): Handler => {",
+			"    return { run: (value: i16) => { return value } }",
+			"}",
+			"const handler: Handler = makeHandler()",
+		]),
+	);
+	const callbackTernary = analyze(
+		buildHandlerProgram([
+			"const runA = (value: i16): i16 => { return value }",
+			"const runB = (value: i16): i16 => { return value }",
+			"const flag: boolean = true",
+			"const picked = flag ? runA : runB",
+			"const handler: Handler = { run: picked }",
+		]),
+	);
+	const generatedRight = generateProgram(literalRightSource, literalRight.ast);
+	return [
+		expectEqual(
+			"an inline method with a wrong parameter type is rejected",
+			countByCode(literalWrong.errors, ERROR_CODE.objectFieldTypeMismatch),
+			1,
+		),
+		expectEqual(
+			"the inline method mismatch anchors on the function value",
+			findDiagnostic(literalWrong.errors, ERROR_CODE.objectFieldTypeMismatch)
+				?.location?.start?.line,
+			2,
+		),
+		expectEqual(
+			"an inline method with the declared signature is accepted",
+			countByCode(literalRight.errors, ERROR_CODE.objectFieldTypeMismatch),
+			0,
+		),
+		expectEqual(
+			"the accepted inline method emits the declared parameter type",
+			generatedRight.includes("[](i16 value)"),
+			true,
+		),
+		expectEqual(
+			"an inline method with a wrong declared return type is rejected",
+			countByCode(
+				literalReturnWrong.errors,
+				ERROR_CODE.objectFieldTypeMismatch,
+			),
+			1,
+		),
+		expectEqual(
+			"a factory-returned method with a wrong parameter type is rejected",
+			countByCode(factoryWrong.errors, ERROR_CODE.objectFieldTypeMismatch),
+			1,
+		),
+		expectEqual(
+			"the factory method mismatch anchors on the returned method value",
+			findDiagnostic(factoryWrong.errors, ERROR_CODE.objectFieldTypeMismatch)
+				?.location?.start?.line,
+			3,
+		),
+		expectEqual(
+			"a factory-returned method with the declared signature is accepted",
+			countByCode(factoryRight.errors, ERROR_CODE.objectFieldTypeMismatch),
+			0,
+		),
+		expectEqual(
+			"a ternary of compatible function references stays accepted",
+			countByCode(callbackTernary.errors, ERROR_CODE.objectFieldTypeMismatch),
+			0,
+		),
+	];
+};
+
+const checkMethodSlotSignatureDiagnosticsInEditor = async () => {
+	const wrongSource = buildHandlerProgram([
+		"const handler: Handler = { run: (value: u8) => { return value } }",
+	]);
+	const rightSource = buildHandlerProgram([
+		"const handler: Handler = { run: (value: i16) => { return value } }",
+	]);
+	const wrong = findDiagnostic(
+		await computeDiagnostics(wrongSource, null, {}, false, true),
+		ERROR_CODE.objectFieldTypeMismatch,
+	);
+	const right = findDiagnostic(
+		await computeDiagnostics(rightSource, null, {}, false, true),
+		ERROR_CODE.objectFieldTypeMismatch,
+	);
+	return [
+		expectEqual(
+			"LSP shows the inline method signature mismatch",
+			wrong?.severity,
+			LSP_SEVERITY_ERROR,
+		),
+		expectEqual(
+			"LSP anchors the inline method signature mismatch on the function value",
+			wrong?.range?.start?.line,
+			1,
+		),
+		expectEqual(
+			"LSP hides the diagnostic for a matching inline method",
+			right,
+			undefined,
+		),
+	];
+};
+
+// MT38: a method slot filled by a NAMED function reference (a local arrow, a
+// `const` alias or an imported function) must resolve the referenced signature
+// and match it against the slot exactly. The variable resolver drops function
+// types, so before this the reference stayed unresolved and the literal was
+// accepted, emitting a C++ function pointer of the wrong signature
+// (`i16 (*run)(i16)` fed by an `i16 run(u8)`) that `clang++` rejects. The
+// mismatch is reported by the checker, so `cli build` aborts before writing the
+// invalid artifact; the accepted reference still emits the literal.
+const HANDLER_LIBRARY_PACKAGE = "@demo/handlers";
+
+const HANDLER_LIBRARIES = {
+	knownLibraries: new Set([HANDLER_LIBRARY_PACKAGE]),
+	libraryExports: {
+		[HANDLER_LIBRARY_PACKAGE]: new Set(["runWide", "runExact"]),
+	},
+	libraryFunctions: {
+		[HANDLER_LIBRARY_PACKAGE]: {
+			runWide: {
+				params: [{ name: "value", type: "u8" }],
+				returnType: "i16",
+			},
+			runExact: {
+				params: [{ name: "value", type: "i16" }],
+				returnType: "i16",
+			},
+		},
+	},
+};
+
+const buildImportedHandlerProgram = (bodyLines) => {
+	return [
+		`import { runWide, runExact } from '${HANDLER_LIBRARY_PACKAGE}'`,
+		...HANDLER_DECLARATIONS,
+		...bodyLines,
+		"const setup = () => {}",
+		"const main = () => { setup() }",
+		"main()",
+	].join("\n");
+};
+
+const checkMethodSlotReferenceSignatureMismatch = () => {
+	const localWrong = analyze(
+		buildHandlerProgram([
+			"const runLocal = (value: u8) => { return value }",
+			"const handler: Handler = { run: runLocal }",
+		]),
+	);
+	const localRightSource = buildHandlerProgram([
+		"const runLocal = (value: i16) => { return value }",
+		"const handler: Handler = { run: runLocal }",
+	]);
+	const localRight = analyze(localRightSource);
+	const aliasWrong = analyze(
+		buildHandlerProgram([
+			"const runLocal = (value: u8) => { return value }",
+			"const alias = runLocal",
+			"const handler: Handler = { run: alias }",
+		]),
+	);
+	const aliasRight = analyze(
+		buildHandlerProgram([
+			"const runLocal = (value: i16) => { return value }",
+			"const alias = runLocal",
+			"const handler: Handler = { run: alias }",
+		]),
+	);
+	const importedWrong = analyze(
+		buildImportedHandlerProgram(["const handler: Handler = { run: runWide }"]),
+		HANDLER_LIBRARIES,
+	);
+	const importedRight = analyze(
+		buildImportedHandlerProgram(["const handler: Handler = { run: runExact }"]),
+		HANDLER_LIBRARIES,
+	);
+	const factoryWrong = analyze(
+		buildHandlerProgram([
+			"const runLocal = (value: u8) => { return value }",
+			"const makeHandler = (): Handler => {",
+			"    return { run: runLocal }",
+			"}",
+			"const handler: Handler = makeHandler()",
+		]),
+	);
+	const acceptedCode = generateProgram(localRightSource, localRight.ast);
+	return [
+		expectEqual(
+			"a named reference with a wrong parameter type is rejected",
+			countByCode(localWrong.errors, ERROR_CODE.objectFieldTypeMismatch),
+			1,
+		),
+		expectEqual(
+			"the named reference mismatch anchors on the referenced identifier",
+			findDiagnostic(localWrong.errors, ERROR_CODE.objectFieldTypeMismatch)
+				?.location?.start?.line,
+			3,
+		),
+		expectEqual(
+			"a named reference with the declared signature is accepted",
+			countByCode(localRight.errors, ERROR_CODE.objectFieldTypeMismatch),
+			0,
+		),
+		expectEqual(
+			"an incompatible alias reference is rejected",
+			countByCode(aliasWrong.errors, ERROR_CODE.objectFieldTypeMismatch),
+			1,
+		),
+		expectEqual(
+			"the alias mismatch anchors on the referenced identifier",
+			findDiagnostic(aliasWrong.errors, ERROR_CODE.objectFieldTypeMismatch)
+				?.location?.start?.line,
+			4,
+		),
+		expectEqual(
+			"a compatible alias reference is accepted",
+			countByCode(aliasRight.errors, ERROR_CODE.objectFieldTypeMismatch),
+			0,
+		),
+		expectEqual(
+			"an incompatible imported function reference is rejected",
+			countByCode(importedWrong.errors, ERROR_CODE.objectFieldTypeMismatch),
+			1,
+		),
+		expectEqual(
+			"a compatible imported function reference is accepted",
+			countByCode(importedRight.errors, ERROR_CODE.objectFieldTypeMismatch),
+			0,
+		),
+		expectEqual(
+			"a factory-returned named reference with a wrong signature is rejected",
+			countByCode(factoryWrong.errors, ERROR_CODE.objectFieldTypeMismatch),
+			1,
+		),
+		expectEqual(
+			"the accepted named reference emits the literal with the function",
+			acceptedCode.includes("Handler{ runLocal }"),
+			true,
+		),
+	];
+};
+
+const checkMethodSlotReferenceSignatureDiagnosticsInEditor = async () => {
+	const wrongSource = buildHandlerProgram([
+		"const runLocal = (value: u8) => { return value }",
+		"const handler: Handler = { run: runLocal }",
+	]);
+	const rightSource = buildHandlerProgram([
+		"const runLocal = (value: i16) => { return value }",
+		"const handler: Handler = { run: runLocal }",
+	]);
+	const wrong = findDiagnostic(
+		await computeDiagnostics(wrongSource, null, {}, false, true),
+		ERROR_CODE.objectFieldTypeMismatch,
+	);
+	const right = findDiagnostic(
+		await computeDiagnostics(rightSource, null, {}, false, true),
+		ERROR_CODE.objectFieldTypeMismatch,
+	);
+	return [
+		expectEqual(
+			"LSP shows the named reference signature mismatch",
+			wrong?.severity,
+			LSP_SEVERITY_ERROR,
+		),
+		expectEqual(
+			"LSP anchors the named reference mismatch on the identifier",
+			wrong?.range?.start?.line,
+			2,
+		),
+		expectEqual(
+			"LSP hides the diagnostic for a matching named reference",
+			right,
+			undefined,
+		),
+	];
+};
+
+// validation as any other literal, so a non-function method value reports ONE
+// diagnostic. The closure pass used to add a second `assignmentTypeMismatch`
+// for the same value; asserting the total of both codes keeps it from coming
+// back.
+const checkClosureMethodValueReportsSingleDiagnostic = () => {
+	const source = buildTypeProgram(
+		[
+			"type ClosureScreen = { paint: () => void }",
+			"const makeClosureScreen = (): ClosureScreen => {",
+			"    const value: i16 = 1",
+			"    return { paint: value }",
+			"}",
+			"const closureScreen: ClosureScreen = makeClosureScreen()",
+		],
+		[],
+	);
+	const { errors } = analyze(source);
+	const methodMismatches = errors.filter((error) => {
+		return (
+			error.code === ERROR_CODE.objectFieldTypeMismatch ||
+			error.code === ERROR_CODE.assignmentTypeMismatch
+		);
+	});
+	return [
+		expectEqual(
+			"a non-function method value in a closure factory reports one diagnostic",
+			methodMismatches.length,
+			1,
+		),
+		expectEqual(
+			"the single closure method diagnostic is objectFieldTypeMismatch",
+			countByCode(errors, ERROR_CODE.objectFieldTypeMismatch),
+			1,
+		),
+		expectEqual(
+			"the closure method value no longer reports assignmentTypeMismatch",
+			countByCode(errors, ERROR_CODE.assignmentTypeMismatch),
+			0,
+		),
+	];
+};
+
+const checkArrayElementAssignability = () => {
+	const nullElement = analyze(
+		buildTypeProgram(READING_DECLARATIONS, ["const list: Reading[] = [null]"]),
+	);
+	const nullablePrimitive = analyze(
+		buildTypeProgram(
+			[
+				...READING_DECLARATIONS,
+				'const reading: Reading = { value: 1, label: "x" }',
+			],
+			["const list: i16[] = [reading.value]"],
+		),
+	);
+	const validPrimitive = analyze(
+		buildTypeProgram(
+			["type Sample = { value: i16 }", "const sample: Sample = { value: 1 }"],
+			["const list: i16[] = [sample.value]"],
+		),
+	);
+	const validArray = analyze(
+		buildTypeProgram(READING_DECLARATIONS, [
+			'const list: Reading[] = [{ value: 1, label: "x" }]',
+		]),
+	);
+	return [
+		expectEqual(
+			"`null` is rejected in a non-nullable nominal array",
+			countByCode(nullElement.errors, ERROR_CODE.assignmentTypeMismatch),
+			1,
+		),
+		expectEqual(
+			"a nullable primitive element is rejected in a non-nullable array",
+			countByCode(nullablePrimitive.errors, ERROR_CODE.assignmentTypeMismatch),
+			1,
+		),
+		expectEqual(
+			"a non-nullable primitive member element is accepted",
+			countByCode(validPrimitive.errors, ERROR_CODE.assignmentTypeMismatch),
+			0,
+		),
+		expectEqual(
+			"an annotated nominal array literal stays accepted",
+			countByCode(validArray.errors, ERROR_CODE.objectFieldTypeMismatch) +
+				countByCode(validArray.errors, ERROR_CODE.assignmentTypeMismatch),
+			0,
+		),
+	];
+};
+
+const checkCharArrayLiteralElementTypes = () => {
+	const stringElement = analyze(
+		buildTypeProgram([], ['const chars: char[] = ["x"]']),
+	);
+	const numericElement = analyze(
+		buildTypeProgram([], ["const chars: char[] = [65]"]),
+	);
+	const charLiteralSource = buildTypeProgram(
+		[],
+		["const chars: char[] = ['a']"],
+	);
+	const charLiteral = analyze(charLiteralSource);
+	const charLiteralCode = generateProgram(charLiteralSource, charLiteral.ast);
+	const charVariable = analyze(
+		buildTypeProgram(
+			[],
+			["const letter: char = 'a'", "const chars: char[] = [letter]"],
+		),
+	);
+	const plainNumericChar = analyze(
+		buildTypeProgram([], ["const letter: char = 65"]),
+	);
+	return [
+		expectEqual(
+			"a string literal in a `char[]` element is rejected",
+			countByCode(stringElement.errors, ERROR_CODE.assignmentTypeMismatch),
+			1,
+		),
+		expectEqual(
+			"a numeric literal in a `char[]` element is rejected",
+			countByCode(numericElement.errors, ERROR_CODE.assignmentTypeMismatch),
+			1,
+		),
+		expectEqual(
+			"a `char` literal in a `char[]` element is accepted",
+			countByCode(charLiteral.errors, ERROR_CODE.assignmentTypeMismatch),
+			0,
+		),
+		expectEqual(
+			"a `char` variable in a `char[]` element is accepted",
+			countByCode(charVariable.errors, ERROR_CODE.assignmentTypeMismatch),
+			0,
+		),
+		expectEqual(
+			"a `char` literal keeps its character form in the generated array",
+			charLiteralCode.includes("Array<char> chars = { 'a' };"),
+			true,
+		),
+		expectEqual(
+			"cross-check: a numeric literal to a plain `char` stays rejected",
+			countByCode(plainNumericChar.errors, ERROR_CODE.assignmentTypeMismatch),
+			1,
+		),
+	];
+};
+
+const checkArrayElementTypeInvariance = () => {
+	const narrowed = analyze(
+		buildTypeProgram(
+			[],
+			["const narrow: i8[] = [1]", "const wide: i16[] = narrow"],
+		),
+	);
+	const sameType = analyze(
+		buildTypeProgram(
+			[],
+			["const base: i16[] = [1]", "const copy: i16[] = base"],
+		),
+	);
+	const literal = analyze(
+		buildTypeProgram([], ["const values: i16[] = [1, 2]"]),
+	);
+	const alias = analyze(
+		buildTypeProgram(
+			["type Row = { value: i16 }", "const row: Row = { value: 1 }"],
+			["const rows: Row[] = [row]", "const copy: Row[] = rows"],
+		),
+	);
+	return [
+		expectEqual(
+			"an `i8[]` is rejected in an `i16[]` destination (arrays are invariant)",
+			countByCode(narrowed.errors, ERROR_CODE.assignmentTypeMismatch),
+			1,
+		),
+		expectEqual(
+			"an `i16[]` into an `i16[]` is accepted",
+			countByCode(sameType.errors, ERROR_CODE.assignmentTypeMismatch),
+			0,
+		),
+		expectEqual(
+			"an `i16[]` literal stays accepted",
+			countByCode(literal.errors, ERROR_CODE.assignmentTypeMismatch),
+			0,
+		),
+		expectEqual(
+			"an object-typed array copy with the same element type is accepted",
+			countByCode(alias.errors, ERROR_CODE.assignmentTypeMismatch),
+			0,
+		),
+	];
+};
+
+const checkNestedShapeArrayRequiresAnnotation = () => {
+	const declarations = [
+		...READING_DECLARATIONS,
+		'const shapes = [{ value: 1, label: "x" }]',
+		'const reading: Reading = { value: 1, label: "x" }',
+	];
+	const shapeVariable = analyze(
+		buildTypeProgram(declarations, ["const grid: Reading[][] = [shapes]"]),
+	);
+	const nestedLiteral = analyze(
+		buildTypeProgram(declarations, [
+			'const grid: Reading[][] = [[{ value: 1, label: "x" }]]',
+		]),
+	);
+	const annotatedSource = buildTypeProgram(declarations, [
+		"const grid: Reading[][] = [[reading]]",
+	]);
+	const annotated = analyze(annotatedSource);
+	const cpp = generateProgram(annotatedSource, annotated.ast);
+	return [
+		expectEqual(
+			"a shape array variable in a nested nominal array needs an annotation",
+			countByCode(shapeVariable.errors, ANNOTATION_REQUIRED),
+			1,
+		),
+		expectEqual(
+			"a contextually typed nested literal stays accepted",
+			countByCode(nestedLiteral.errors, ANNOTATION_REQUIRED),
+			0,
+		),
+		expectEqual(
+			"an annotated nested nominal array is accepted",
+			countByCode(annotated.errors, ANNOTATION_REQUIRED),
+			0,
+		),
+		expectEqual(
+			"the accepted nested array never emits the anonymous shape",
+			cpp.includes("_AnonymousObject"),
+			false,
+		),
+	];
+};
+
+const checkNonLiteralAssignmentTargets = () => {
+	const declarations = [
+		"type Counter = { value: i16 }",
+		"const counter: Counter = { value: 0 }",
+		"const list: i16[] = [1, 2]",
+		"const shape = { value: 1 }",
+		"const flag = true",
+		"const numbers: i16[] = [3]",
+		"const reference = () => { return 1 }",
+	];
+	return [
+		expectEqual(
+			"a shape assigned to a numeric member is rejected",
+			countAssignmentMismatches(
+				declarations,
+				"const mutate = () => { counter.value = shape }",
+			),
+			1,
+		),
+		expectEqual(
+			"a boolean assigned to a numeric member is rejected",
+			countAssignmentMismatches(
+				declarations,
+				"const mutate = () => { counter.value = flag }",
+			),
+			1,
+		),
+		expectEqual(
+			"an array assigned to a numeric member is rejected",
+			countAssignmentMismatches(
+				declarations,
+				"const mutate = () => { counter.value = numbers }",
+			),
+			1,
+		),
+		expectEqual(
+			"a function assigned to a numeric member is rejected",
+			countAssignmentMismatches(
+				declarations,
+				"const mutate = () => { counter.value = reference }",
+			),
+			1,
+		),
+		expectEqual(
+			"a boolean assigned to a numeric index is rejected",
+			countAssignmentMismatches(
+				declarations,
+				"const mutate = () => { list[0] = flag }",
+			),
+			1,
+		),
+		expectEqual(
+			"a numeric value assigned to a member stays accepted",
+			countAssignmentMismatches(
+				declarations,
+				"const mutate = () => { counter.value = 3 }",
+			),
+			0,
+		),
+		expectEqual(
+			"a numeric value assigned to an index stays accepted",
+			countAssignmentMismatches(
+				declarations,
+				"const mutate = () => { list[0] = 3 }",
+			),
+			0,
+		),
+	];
+};
+
+const checkAssignabilityDiagnosticsInEditor = async () => {
+	const methodSource = buildActionProgram(
+		"const action: Action = { run: null }",
+		"const use = () => { action.run() }",
+	);
+	const arraySource = buildTypeProgram(READING_DECLARATIONS, [
+		"const list: Reading[] = [null]",
+	]);
+	const methodDiagnostic = findDiagnostic(
+		await computeDiagnostics(methodSource, null, {}, false, true),
+		ERROR_CODE.objectFieldTypeMismatch,
+	);
+	const arrayDiagnostic = findDiagnostic(
+		await computeDiagnostics(arraySource, null, {}, false, true),
+		ERROR_CODE.assignmentTypeMismatch,
+	);
+	return [
+		expectEqual(
+			"LSP shows the invalid method value",
+			methodDiagnostic?.severity,
+			LSP_SEVERITY_ERROR,
+		),
+		expectEqual(
+			"LSP anchors the invalid method value on the value",
+			methodDiagnostic?.range?.start?.line,
+			1,
+		),
+		expectEqual(
+			"LSP shows the invalid null array element",
+			arrayDiagnostic?.severity,
+			LSP_SEVERITY_ERROR,
+		),
+		expectEqual(
+			"LSP anchors the null array element on the element",
+			arrayDiagnostic?.range?.start?.line,
+			2,
+		),
+	];
+};
+
 const checkVoidArgumentToUserFunction = () => {
 	const source = buildProgram([
 		"const nothing = () => {}",
@@ -1163,6 +2016,514 @@ const checkVoidCallbackDiagnosticsInEditor = async () => {
 	];
 };
 
+// MT26 — `void` is detected in ANY subexpression, not only the immediate child:
+// a void `await` nested inside a binary expression or an array element is still
+// consumed as a value and must be rejected, anchored on the offending operand.
+const checkVoidCompoundArgument = () => {
+	const trailingSource = buildProgram([
+		"const work = async () => {}",
+		"const consume = (value: i16) => {}",
+		"const run = async () => { consume((await work()) + 1) }",
+	]);
+	const leadingSource = buildProgram([
+		"const work = async () => {}",
+		"const consume = (value: i16) => {}",
+		"const run = async () => { consume(1 + (await work())) }",
+	]);
+	const valueSource = buildProgram([
+		"const work = async () => { return 1 }",
+		"const consume = (value: i16) => {}",
+		"const run = async () => { consume((await work()) * 0 + 5) }",
+	]);
+	const trailing = analyze(trailingSource);
+	const leading = analyze(leadingSource);
+	const value = analyze(valueSource);
+	const trailingDiagnostic = findDiagnostic(trailing.errors, VOID_ARGUMENT);
+	return [
+		expectEqual(
+			"a void await in a trailing binary operand is a void argument",
+			countByCode(trailing.errors, VOID_ARGUMENT),
+			1,
+		),
+		expectEqual(
+			"a void await in a leading binary operand is a void argument",
+			countByCode(leading.errors, VOID_ARGUMENT),
+			1,
+		),
+		expectEqual(
+			"the compound void argument anchors on the await expression",
+			trailingDiagnostic?.location?.start?.line,
+			3,
+		),
+		expectEqual(
+			"a binary expression built on a valued await is not void",
+			countByCode(value.errors, VOID_ARGUMENT),
+			0,
+		),
+	];
+};
+
+const checkVoidCompoundArrayElement = () => {
+	const voidSource = buildProgram([
+		"const work = async () => {}",
+		"const values: i16[] = [(await work()) + 1]",
+	]);
+	const valueSource = buildProgram([
+		"const work = async () => { return 1 }",
+		"const values: i16[] = [(await work()) + 1]",
+	]);
+	const { errors } = analyze(voidSource);
+	const value = analyze(valueSource);
+	const diagnostic = findDiagnostic(errors, VOID_ARGUMENT);
+	return [
+		expectEqual(
+			"a void await in a compound array element is a void argument",
+			countByCode(errors, VOID_ARGUMENT),
+			1,
+		),
+		expectEqual(
+			"the compound array element anchors on the await expression",
+			diagnostic?.location?.start?.line,
+			2,
+		),
+		expectEqual(
+			"a compound array element built on a valued await is not void",
+			countByCode(value.errors, VOID_ARGUMENT),
+			0,
+		),
+	];
+};
+
+// A method call on a NESTED member of an inline literal has no variable to read
+// its type from; the receiver must be resolved through the literal's nested
+// shape so both void checks and comparisons see the method's return type.
+const checkVoidNestedLiteralReceiver = () => {
+	const voidArgument = analyze(
+		buildProgram([
+			"const consume = (value: i16) => {}",
+			"const run = () => { consume({ nested: { run: () => {} } }.nested.run()) }",
+		]),
+	);
+	const valueArgument = analyze(
+		buildProgram([
+			"const consume = (value: i16) => {}",
+			"const run = () => { consume({ nested: { run: () => { return 1 } } }.nested.run()) }",
+		]),
+	);
+	const voidComparison = analyze(
+		buildProgram([
+			"const compare = (): boolean => {",
+			"    return { nested: { run: () => {} } }.nested.run() > 1",
+			"}",
+		]),
+	);
+	const valueComparison = analyze(
+		buildProgram([
+			"const compare = (): boolean => {",
+			"    return { nested: { run: () => { return 1 } } }.nested.run() > 1",
+			"}",
+		]),
+	);
+	const diagnostic = findDiagnostic(voidArgument.errors, VOID_ARGUMENT);
+	return [
+		expectEqual(
+			"a void method on a nested literal receiver is a void argument",
+			countByCode(voidArgument.errors, VOID_ARGUMENT),
+			1,
+		),
+		expectEqual(
+			"the nested literal void argument anchors on the method call",
+			diagnostic?.location?.start?.line,
+			2,
+		),
+		expectEqual(
+			"a valued method on a nested literal receiver is not void",
+			countByCode(valueArgument.errors, VOID_ARGUMENT),
+			0,
+		),
+		expectEqual(
+			"a void method on a nested literal receiver cannot be compared",
+			countByCode(voidComparison.errors, VOID_COMPARISON),
+			1,
+		),
+		expectEqual(
+			"a valued method on a nested literal receiver can be compared",
+			countByCode(valueComparison.errors, VOID_COMPARISON),
+			0,
+		),
+	];
+};
+
+const checkVoidCompoundDiagnosticsInEditor = async () => {
+	const source = buildProgram([
+		"const work = async () => {}",
+		"const consume = (value: i16) => {}",
+		"const run = async () => { consume((await work()) + 1) }",
+	]);
+	const diagnostic = findDiagnostic(
+		await computeDiagnostics(source, null, {}, false, true),
+		VOID_ARGUMENT,
+	);
+	return [
+		expectEqual(
+			"LSP shows the compound void argument in the editor",
+			diagnostic?.severity,
+			LSP_SEVERITY_ERROR,
+		),
+		expectEqual(
+			"LSP anchors the compound void argument on the await expression",
+			diagnostic?.range?.start?.line,
+			2,
+		),
+	];
+};
+
+const COMPOUND_RHS_DECLARATIONS = [
+	...READING_DECLARATIONS,
+	"type CompoundShape = { value: i16 }",
+];
+
+const buildCompoundRhsProgram = (bodyLines) => {
+	return buildTypeProgram(COMPOUND_RHS_DECLARATIONS, [
+		"const apply = (reading: Reading, shape: CompoundShape, list: i16[]) => {",
+		...bodyLines,
+		"}",
+	]);
+};
+
+// A compound assignment (`+= -= *= /= %=`) writes the result back into the
+// destination, so its RHS must pass the same assignability rule as `=`: a
+// string, a nominal struct or an array cannot be added to a numeric target, and
+// a constant value beyond the target range is reported. Accepting them would
+// emit C++ that does not compile.
+const checkCompoundAssignmentValidatesRhs = () => {
+	const incompatible = analyze(
+		buildCompoundRhsProgram([
+			"    let count: i16 = 1",
+			'    count += "a"',
+			"    count += shape",
+			"    count += list",
+		]),
+	);
+	const overflow = analyze(
+		buildCompoundRhsProgram(["    let small: u8 = 1", "    small += 300"]),
+	);
+	const accepted = analyze(
+		buildCompoundRhsProgram([
+			"    let count: i16 = 1",
+			"    count += 2",
+			"    list[0] += 1",
+			"    let ratio: f32 = 1.0",
+			"    ratio += 0.5",
+		]),
+	);
+	return [
+		expectEqual(
+			"a compound assignment rejects string, struct and array RHS values",
+			countByCode(incompatible.errors, ERROR_CODE.assignmentTypeMismatch),
+			3,
+		),
+		expectEqual(
+			"a compound assignment reports a literal beyond the target range",
+			countByCode(overflow.errors, ERROR_CODE.valueOutOfRange),
+			1,
+		),
+		expectEqual(
+			"compatible compound assignments are accepted",
+			countByCode(accepted.errors, ERROR_CODE.assignmentTypeMismatch),
+			0,
+		),
+		expectEqual(
+			"compatible compound assignments stay in range",
+			countByCode(accepted.errors, ERROR_CODE.valueOutOfRange),
+			0,
+		),
+	];
+};
+
+// Inside the narrowing the nullable member is guaranteed present, so the
+// compound assignment must read/write the payload (`reading->value.value`),
+// never the bare `nullable<i16>` storage (no `operator+=`).
+const checkCompoundAssignmentNarrowedMemberCodegen = () => {
+	const source = buildCompoundRhsProgram([
+		"    if (reading.value != null) {",
+		"        reading.value += 1",
+		"    }",
+	]);
+	const { ast, errors } = analyze(source);
+	const main = generateProgram(source, ast);
+	return [
+		expectEqual(
+			"a compound assignment to a narrowed nullable member is accepted",
+			countByCode(errors, ERROR_CODE.assignmentTypeMismatch) +
+				countByCode(errors, ERROR_CODE.nullableOperation),
+			0,
+		),
+		expectEqual(
+			"codegen unwraps the nullable payload on the compound assignment",
+			main.includes("reading->value.value += 1;"),
+			true,
+		),
+		expectEqual(
+			"codegen never writes through the bare nullable on the compound assignment",
+			main.includes("reading->value += 1;"),
+			false,
+		),
+	];
+};
+
+// A compound assignment to a nullable member outside the narrowing cannot be
+// lowered safely: the value may be null and `nullable<T>` has no `operator+=`.
+// It is rejected instead of emitting invalid C++.
+const checkCompoundAssignmentRejectsUnnarrowedNullableMember = () => {
+	const source = buildCompoundRhsProgram(["    reading.value += 1"]);
+	const { errors } = analyze(source);
+	const diagnostic = findDiagnostic(errors, ERROR_CODE.nullableOperation);
+	return [
+		expectEqual(
+			"a compound assignment to a nullable member outside narrowing is rejected",
+			countByCode(errors, ERROR_CODE.nullableOperation),
+			1,
+		),
+		expectEqual(
+			"the nullable compound diagnostic anchors on the member target",
+			diagnostic?.location?.start?.line,
+			5,
+		),
+	];
+};
+
+// MT32 — a compound assignment writes back into the target, so the target type
+// must support the operator, not only the RHS. An array/object/void target has
+// no `operator<op>=` in C++ and is rejected instead of emitting invalid code.
+const checkCompoundAssignmentRequiresOperatorSupport = () => {
+	const unsupported = analyze(
+		buildCompoundRhsProgram(["    list += list", "    shape += shape"]),
+	);
+	const stringSubtract = analyze(
+		buildCompoundRhsProgram(['    let text: string = "a"', '    text -= "b"']),
+	);
+	const acceptedSource = buildCompoundRhsProgram([
+		"    let count: i16 = 1",
+		"    count += 2",
+		"    let ratio: f32 = 1.0",
+		"    ratio += 0.5",
+		'    let text: string = "a"',
+		'    text += "b"',
+	]);
+	const accepted = analyze(acceptedSource);
+	const main = generateProgram(acceptedSource, accepted.ast);
+	const diagnostic = findDiagnostic(
+		unsupported.errors,
+		ERROR_CODE.nonNumericOperand,
+	);
+	return [
+		expectEqual(
+			"a compound assignment rejects array and object targets",
+			countByCode(unsupported.errors, ERROR_CODE.nonNumericOperand),
+			2,
+		),
+		expectEqual(
+			"the compound target diagnostic anchors on the destination",
+			diagnostic?.location?.start?.line,
+			5,
+		),
+		expectEqual(
+			"a string target only supports the += operator",
+			countByCode(stringSubtract.errors, ERROR_CODE.nonNumericOperand),
+			1,
+		),
+		expectEqual(
+			"numeric and string += targets are accepted",
+			countByCode(accepted.errors, ERROR_CODE.nonNumericOperand) +
+				countByCode(accepted.errors, ERROR_CODE.assignmentTypeMismatch) +
+				countByCode(accepted.errors, ERROR_CODE.valueOutOfRange),
+			0,
+		),
+		expectEqual(
+			"codegen keeps the numeric compound assignment",
+			main.includes("count += 2;"),
+			true,
+		),
+		expectEqual(
+			"codegen keeps the string += assignment",
+			main.includes('text += "b";'),
+			true,
+		),
+	];
+};
+
+// MT33 — an array literal argument is contextually typed by the parameter's
+// element type, so each element goes through the same element-assignability
+// rule as a declaration/field. `send([300])` must reject the element instead of
+// emitting `send({ 300 })`.
+const ARRAY_ARGUMENT_SINK = "const send = (values: u8[]) => {}";
+
+const checkArrayLiteralArgumentsValidateElements = () => {
+	const invalid = analyze(
+		buildTypeProgram(
+			[ARRAY_ARGUMENT_SINK],
+			["const run = () => { send([300]) }"],
+		),
+	);
+	const acceptedSource = buildTypeProgram(
+		[ARRAY_ARGUMENT_SINK],
+		[
+			"const run = () => { send([1, 2]) }",
+			"const runWith = (value: u8) => { send([value]) }",
+		],
+	);
+	const accepted = analyze(acceptedSource);
+	const main = generateProgram(acceptedSource, accepted.ast);
+	const diagnostic = findDiagnostic(invalid.errors, ERROR_CODE.valueOutOfRange);
+	return [
+		expectEqual(
+			"an out-of-range array literal argument is rejected",
+			countByCode(invalid.errors, ERROR_CODE.valueOutOfRange),
+			1,
+		),
+		expectEqual(
+			"the array literal argument diagnostic anchors on the element",
+			diagnostic?.location?.start?.line,
+			2,
+		),
+		expectEqual(
+			"valid array literal arguments are accepted",
+			countByCode(accepted.errors, ERROR_CODE.valueOutOfRange) +
+				countByCode(accepted.errors, ERROR_CODE.argumentTypeMismatch),
+			0,
+		),
+		expectEqual(
+			"codegen keeps the valid array literal argument",
+			main.includes("send({ 1, 2 });"),
+			true,
+		),
+	];
+};
+
+const checkArrayLiteralMethodArgumentsValidateElements = () => {
+	const declarations = ["type Sink = { send: (values: u8[]) => void }"];
+	const invalid = analyze(
+		buildTypeProgram(declarations, [
+			"const run = (sink: Sink) => { sink.send([300]) }",
+		]),
+	);
+	const accepted = analyze(
+		buildTypeProgram(declarations, [
+			"const run = (sink: Sink) => { sink.send([1, 2]) }",
+		]),
+	);
+	return [
+		expectEqual(
+			"an out-of-range array literal method argument is rejected",
+			countByCode(invalid.errors, ERROR_CODE.valueOutOfRange),
+			1,
+		),
+		expectEqual(
+			"a valid array literal method argument is accepted",
+			countByCode(accepted.errors, ERROR_CODE.valueOutOfRange) +
+				countByCode(accepted.errors, ERROR_CODE.argumentTypeMismatch),
+			0,
+		),
+	];
+};
+
+// MT34 — an inline function stored in a numeric (non-function) field is a type
+// mismatch; a function-typed field keeps accepting it.
+const FUNCTION_FIELD_DECLARATIONS = [
+	"type NumericBox = { value: i16 }",
+	"type CallbackBox = { value: () => void }",
+];
+
+const checkFunctionValueInNumericField = () => {
+	const invalid = analyze(
+		buildTypeProgram(FUNCTION_FIELD_DECLARATIONS, [
+			"const box: NumericBox = { value: () => {} }",
+		]),
+	);
+	const accepted = analyze(
+		buildTypeProgram(FUNCTION_FIELD_DECLARATIONS, [
+			"const box: CallbackBox = { value: () => {} }",
+		]),
+	);
+	const arrayInvalid = analyze(
+		buildTypeProgram([], ["const values: i16[] = [() => {}]"]),
+	);
+	const diagnostic = findDiagnostic(
+		invalid.errors,
+		ERROR_CODE.objectFieldTypeMismatch,
+	);
+	return [
+		expectEqual(
+			"a function value in a numeric field is rejected",
+			countByCode(invalid.errors, ERROR_CODE.objectFieldTypeMismatch),
+			1,
+		),
+		expectEqual(
+			"the numeric field diagnostic names the field",
+			diagnostic?.params?.field,
+			"value",
+		),
+		expectEqual(
+			"a function value in a function field is accepted",
+			countByCode(accepted.errors, ERROR_CODE.objectFieldTypeMismatch),
+			0,
+		),
+		expectEqual(
+			"a function value in a numeric array element is rejected",
+			countByCode(arrayInvalid.errors, ERROR_CODE.assignmentTypeMismatch),
+			1,
+		),
+	];
+};
+
+// MT35 — the void walk descends into index receivers and object literal values.
+const VOID_WALK_DECLARATIONS = [
+	"type Box = { field: i16 }",
+	"const nothing = () => {}",
+	"const consumeNumber = (value: i16) => {}",
+	"const consumeBox = (value: Box) => {}",
+];
+
+const checkVoidIndexAndObjectLiteralValues = () => {
+	const indexSource = buildTypeProgram(VOID_WALK_DECLARATIONS, [
+		"const run = () => { consumeNumber(nothing()[0]) }",
+	]);
+	const objectSource = buildTypeProgram(VOID_WALK_DECLARATIONS, [
+		"const run = () => { consumeBox({ field: nothing() }) }",
+	]);
+	const valueSource = buildTypeProgram(VOID_WALK_DECLARATIONS, [
+		"const run = () => { consumeNumber([1, 2][0]) }",
+		"const runBox = () => { consumeBox({ field: 1 }) }",
+	]);
+	const index = analyze(indexSource);
+	const object = analyze(objectSource);
+	const value = analyze(valueSource);
+	const indexDiagnostic = findDiagnostic(index.errors, VOID_ARGUMENT);
+	return [
+		expectEqual(
+			"a void call indexed as an argument is a void argument",
+			countByCode(index.errors, VOID_ARGUMENT),
+			1,
+		),
+		expectEqual(
+			"the void index diagnostic anchors on the call",
+			indexDiagnostic?.location?.start?.line,
+			5,
+		),
+		expectEqual(
+			"a void call in an object literal value is a void argument",
+			countByCode(object.errors, VOID_ARGUMENT),
+			1,
+		),
+		expectEqual(
+			"non-void index and object literal values are accepted",
+			countByCode(value.errors, VOID_ARGUMENT),
+			0,
+		),
+	];
+};
+
 export const runNaturalInferenceChecks = async () => {
 	return [
 		...checkLetNullRequiresAnnotation(),
@@ -1178,6 +2539,20 @@ export const runNaturalInferenceChecks = async () => {
 		...checkIndexAssignmentShapeRequiresAnnotation(),
 		...checkMemberAndIndexAssignmentsAreAccepted(),
 		...checkMemberAssignmentTypeMismatch(),
+		...checkMethodValueRequiresFunction(),
+		...checkMethodSlotSignatureMismatch(),
+		...(await checkMethodSlotSignatureDiagnosticsInEditor()),
+		...checkMethodSlotReferenceSignatureMismatch(),
+		...(await checkMethodSlotReferenceSignatureDiagnosticsInEditor()),
+		...checkCharAndStringAreNotInterchangeable(),
+		...checkMethodAnnotatedWithNonFunctionVariable(),
+		...checkClosureMethodValueReportsSingleDiagnostic(),
+		...checkArrayElementAssignability(),
+		...checkCharArrayLiteralElementTypes(),
+		...checkArrayElementTypeInvariance(),
+		...checkNestedShapeArrayRequiresAnnotation(),
+		...checkNonLiteralAssignmentTargets(),
+		...(await checkAssignabilityDiagnosticsInEditor()),
 		...(await checkArrayAndMemberShapeDiagnosticsInEditor()),
 		...checkShapeThroughCallOrMemberRequiresAnnotation(),
 		...checkNullableShapeArgumentRequiresAnnotation(),
@@ -1199,5 +2574,17 @@ export const runNaturalInferenceChecks = async () => {
 		...checkVoidInlineLiteralMethodArgument(),
 		...checkVoidInlineLiteralMethodComparison(),
 		...(await checkVoidAwaitAndInlineDiagnosticsInEditor()),
+		...checkVoidCompoundArgument(),
+		...checkVoidCompoundArrayElement(),
+		...checkVoidNestedLiteralReceiver(),
+		...(await checkVoidCompoundDiagnosticsInEditor()),
+		...checkCompoundAssignmentValidatesRhs(),
+		...checkCompoundAssignmentNarrowedMemberCodegen(),
+		...checkCompoundAssignmentRejectsUnnarrowedNullableMember(),
+		...checkCompoundAssignmentRequiresOperatorSupport(),
+		...checkArrayLiteralArgumentsValidateElements(),
+		...checkArrayLiteralMethodArgumentsValidateElements(),
+		...checkFunctionValueInNumericField(),
+		...checkVoidIndexAndObjectLiteralValues(),
 	];
 };

@@ -1,3 +1,4 @@
+---
 "embedito95-core": patch
 "embedito95-cli": patch
 ---

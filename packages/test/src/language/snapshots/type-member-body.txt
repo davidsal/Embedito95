@@ -3,8 +3,9 @@
 // as error.typeMemberBodyNotSupported and recovered (no unexpected-token
 // cascade), so the rest of the declaration can still be checked.
 // a function body without a return type reports ONE actionable diagnostic
-diagnostics (1):
+diagnostics (2):
 - error error.typeMemberBodyNotSupported @ 2:26: A 'type' only declares fields and function signatures ('name: (args) => ReturnType'); move the logic into a free function or a closure factory.
+- error error.objectFieldTypeMismatch @ 10:33: Cannot assign '(i16) => i16' to field 'add' of type '(value: i16) => void'.
 
 // a function body after a return type reports ONE diagnostic and recovers
 diagnostics (1):

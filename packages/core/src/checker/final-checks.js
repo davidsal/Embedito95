@@ -263,6 +263,8 @@ export const checkFunctionReturnChecks = (state) => {
 				state.objectTypes,
 				state.errors,
 				state.context.narrowingRegions,
+				state.enumTypes,
+				state.resolveImportedFunction,
 			);
 		},
 	});
@@ -281,6 +283,8 @@ export const checkFunctionReturnChecks = (state) => {
 			state.objectTypes,
 			state.errors,
 			state.context.narrowingRegions,
+			state.enumTypes,
+			state.resolveImportedFunction,
 		);
 	}
 };

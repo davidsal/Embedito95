@@ -103,6 +103,17 @@ export const checkArgumentAgainstParam = (state, argument, param) => {
 			state.errors,
 			state.context.resolveVariableTypeAt,
 			state.context.resolveCheckExpressionType,
+			state.objectTypes,
+			{
+				objectTypes: state.objectTypes,
+				resolveNameType: state.context.resolveVariableNameType,
+				wordSize: state.wordSize,
+				localNames: state.context.resolveLocalBindingNames(),
+				resolveCallType: state.resolveCallType ?? null,
+				enumTypes: null,
+				ast: state.ast,
+				resolveImportedFunction: state.resolveImportedFunction ?? null,
+			},
 		)
 	) {
 		return;

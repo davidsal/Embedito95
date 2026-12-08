@@ -7,6 +7,7 @@ import {
 	UNRESOLVED_TYPE,
 } from "../constants.js";
 import { makeDiagnostic } from "../errors.js";
+import { parseArrayType } from "./arrays.js";
 import { getDeclaration } from "./declaration-accessors.js";
 import {
 	findFunctionReferenceSignature,
@@ -18,8 +19,11 @@ import {
 	describeSignature,
 	NOT_A_FUNCTION_DETAIL,
 } from "./function-signature.js";
+import { getNarrowingKey } from "./narrowing.js";
+import { isNarrowedAt } from "./narrowing-regions.js";
 import {
 	decodeFunctionType,
+	isObjectShapeType,
 	resolveObjectFieldDefinition,
 	resolveObjectFieldType,
 } from "./object-shapes.js";
@@ -30,9 +34,11 @@ import {
 	handleUnaryExpression,
 } from "./range-expressions.js";
 import {
+	getNonNullableType,
 	getRootName,
 	isNullableType,
 	isNullLiteralNode,
+	isNumericType,
 	TYPE_RANGES,
 	unwrapParentheses,
 } from "./types.js";
@@ -459,6 +465,119 @@ const checkFunctionFieldAssignment = (state, node) => {
 	);
 };
 
+// A compound assignment stores `target op value` back into the target, so the
+// destination type itself must support the operator, not only the RHS. Numeric
+// types support every arithmetic compound operator and `string` supports `+=`;
+// arrays, objects, functions, `void`, `boolean` and `char` have no
+// `operator<op>=` in the generated C++, so assigning to them is rejected
+// instead of emitting invalid code. Unknown types stay accepted to avoid false
+// positives on aliases/enums the checker does not model.
+const supportsCompoundOperator = (targetType, operator, objectTypes) => {
+	const nonNullType = getNonNullableType(targetType);
+	if (nonNullType === DATA_TYPE.string) {
+		return operator === "+=";
+	}
+	if (isNumericType(nonNullType)) {
+		return true;
+	}
+	if (!nonNullType || nonNullType === UNRESOLVED_TYPE) {
+		return true;
+	}
+	if (
+		parseArrayType(nonNullType) ||
+		decodeFunctionType(nonNullType) ||
+		isObjectShapeType(nonNullType) ||
+		objectTypes?.[nonNullType] ||
+		nonNullType === DATA_TYPE.void ||
+		nonNullType === DATA_TYPE.boolean ||
+		nonNullType === DATA_TYPE.char
+	) {
+		return false;
+	}
+	return true;
+};
+
+// A compound assignment (`+=`, `-=`, `*=`, `/=`, `%=`) stores the result back
+// into the same destination, so its RHS obeys the exact same assignability rule
+// as `=` (ranges, shapes, arrays, nullable and object literals). A nullable
+// destination only accepts it once narrowed: the value is guaranteed present
+// inside the region and the payload type is the declared type without `null`;
+// outside it, `nullable<T> <op>= value` has no `operator<op>=` and would emit
+// invalid C++, so it is rejected instead of desreferencing blindly.
+const handleCompoundAssignment = (state, node, targetType) => {
+	const { left, right } = node;
+	const isSimpleTarget = left.type === AST_NODE.identifier;
+	const narrowingKey = getNarrowingKey(left);
+	const isNarrowed = Boolean(
+		narrowingKey &&
+			isNarrowedAt(narrowingKey, left.loc ?? node.loc, state.narrowingRegions),
+	);
+	const isNullableTarget = Boolean(targetType && isNullableType(targetType));
+	if (isNullableTarget && !isNarrowed) {
+		// A simple nullable local is already rejected by the nullable-uses pass;
+		// only member/index destinations need the diagnostic here (no duplicate).
+		if (!isSimpleTarget) {
+			state.errors.push(
+				makeDiagnostic({
+					code: ERROR_CODE.nullableOperation,
+					params: { name: describeAssignmentTarget(left), type: targetType },
+					location: left.loc ?? node.loc,
+				}),
+			);
+		}
+		return;
+	}
+	const resolvedTargetType = isNullableTarget
+		? getNonNullableType(targetType)
+		: targetType && targetType !== UNRESOLVED_TYPE
+			? targetType
+			: null;
+	if (!resolvedTargetType) {
+		return;
+	}
+	if (
+		!supportsCompoundOperator(
+			resolvedTargetType,
+			node.operator,
+			state.objectTypes,
+		)
+	) {
+		state.errors.push(
+			makeDiagnostic({
+				code: ERROR_CODE.nonNumericOperand,
+				params: { type: resolvedTargetType, operator: node.operator },
+				location: left.loc ?? node.loc,
+			}),
+		);
+		return;
+	}
+	const targetName = isSimpleTarget
+		? left.name
+		: describeAssignmentTarget(left);
+	const floatContext = FLOAT_TYPES.has(resolvedTargetType)
+		? resolvedTargetType
+		: null;
+	const resolvedValue = evaluateConstant(state.ast, right, floatContext);
+	if (resolvedValue !== null) {
+		state.context.checkValueOutOfRange(
+			targetName,
+			resolvedValue,
+			resolvedTargetType,
+			right.loc ?? node.loc,
+		);
+	}
+	state.context.checkAssignmentTypeMismatch(
+		targetName,
+		resolvedTargetType,
+		right,
+		floatContext,
+		right.loc ?? node.loc,
+		state.resolveCallType,
+		!isSimpleTarget,
+		!isSimpleTarget,
+	);
+};
+
 const handleAssignmentExpression = (state, node) => {
 	if (node.type !== AST_NODE.assignmentExpression) {
 		return;
@@ -481,11 +600,13 @@ const handleAssignmentExpression = (state, node) => {
 	}
 
 	const targetType = isSimpleTarget
-		? state.context.resolveVariableRange(left.name)?.type
+		? (state.context.resolveVariableRange(left.name)?.type ??
+			state.context.resolveVariableTypeAt(left.name, left.loc))
 		: state.context.resolveCheckExpressionType(left);
 	state.targetTypeStack.push(targetType);
 
 	if (node.operator !== "=") {
+		handleCompoundAssignment(state, node, targetType);
 		return;
 	}
 
@@ -532,7 +653,34 @@ const handleAssignmentExpression = (state, node) => {
 		right.loc ?? node.loc,
 		state.resolveCallType,
 		!isSimpleTarget,
+		!isSimpleTarget,
 	);
+
+	// A function reference/expression is a real value; the expression resolver
+	// does not surface it as a type, so the shared assignability rule cannot see
+	// it. Storing it in a destination that is not a function slot is a type
+	// mismatch (a numeric member, for example).
+	if (isSimpleTarget || !resolvedTargetType) {
+		return;
+	}
+	const functionValue = resolveActualFunctionFieldSignature(state, right);
+	if (
+		functionValue &&
+		!decodeFunctionType(resolvedTargetType) &&
+		!decodeFunctionType(state.context.resolveCheckExpressionType(left))
+	) {
+		state.errors.push(
+			makeDiagnostic({
+				code: ERROR_CODE.assignmentTypeMismatch,
+				params: {
+					name: targetName,
+					type: resolvedTargetType,
+					rhsType: describeSignature(functionValue),
+				},
+				location: right.loc ?? node.loc,
+			}),
+		);
+	}
 };
 
 const handleUpdateExpression = (state, node) => {
