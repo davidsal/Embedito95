@@ -32,7 +32,7 @@ core_object::Object<Twiddler> makeTwiddler() {
 }
 
 i16 parseResponse(i16 type, core_object::Object<Response> data) {
-	data = core_object::Object<Response>(Response{ type, ((i32)(type) + (i32)(1)) });
+	data = core_object::Object<Response>(Response{ type, (i16)(((i32)(type) + (i32)(1))) });
 	return (i32)(data->type) + (i32)(data->from);
 }
 

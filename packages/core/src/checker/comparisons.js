@@ -9,6 +9,8 @@ import { makeDiagnostic } from "../errors.js";
 import { parseArrayElementType } from "./arrays.js";
 import { isAsyncTaskType, unwrapAsyncTaskType } from "./async-task-type.js";
 import { flattenLogicalChain, resolveLogicalResultType } from "./logical.js";
+import { getNarrowingKey } from "./narrowing.js";
+import { resolveNarrowedType } from "./narrowing-regions.js";
 import { resolveObjectFieldType } from "./object-shapes.js";
 import { normalizeOperandTypes } from "./operators.js";
 import {
@@ -46,7 +48,12 @@ const resolveMemberExpressionType = (context, node) => {
 				context.objectTypes,
 			);
 			if (fieldType) {
-				return fieldType;
+				return resolveNarrowedType(
+					fieldType,
+					getNarrowingKey(node),
+					node.loc,
+					context.narrowingRegions,
+				);
 			}
 		}
 	}

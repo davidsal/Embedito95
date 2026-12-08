@@ -761,6 +761,37 @@ const NULLABLE_STATE_SOURCE = [
 	"main()",
 ].join("\n");
 
+// The same nullable local crossing an `await`, but narrowed with `== null` in
+// the source. After the hoisted local is rewritten to `task.celsius`, the null
+// test and the `else` use both become member-path accesses, so the narrowing
+// must follow the member path: the non-null branch emits `task->celsius.value`
+// without an explicit `as f32` cast.
+const NARROWED_NULLABLE_STATE_SOURCE = [
+	"import { sleep } from '@embedito95/async'",
+	"const readTemperature = (): f32 | null => {",
+	"    return 21.5",
+	"}",
+	"const formatReading = (value: f32): f32 => {",
+	"    return value",
+	"}",
+	"const asyncTest = async () => {",
+	"    let celsius: f32 | null = readTemperature()",
+	"    await sleep()",
+	"    if (celsius == null) {",
+	"        formatReading(0)",
+	"    } else {",
+	"        formatReading(celsius)",
+	"        celsius = readTemperature()",
+	"    }",
+	"}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    asyncTest()",
+	"}",
+	"main()",
+].join("\n");
+
 // A nullable ARRAY local (`u8[] | null`) keeps the task state as a shared
 // `Object<T>` handle: the array payload is owned inside the nullable wrapper, so
 // the field must default to an empty `core_array::Array<E>()`, not the scalar
@@ -2040,6 +2071,7 @@ const checkNullableStateFieldBuildCase = async (
 	projectDirectory,
 	label,
 	source,
+	{ includes = [] } = {},
 ) => {
 	removeBuildDirectory(projectDirectory);
 	writeEntry(projectDirectory, source);
@@ -2078,6 +2110,13 @@ const checkNullableStateFieldBuildCase = async (
 				`${TASK_TYPE_NAME}* task = (${TASK_TYPE_NAME}*)(item->task.value.pointer());`,
 			),
 			true,
+		),
+		...includes.map((snippet) =>
+			expectEqual(
+				`${label}: final C++ includes '${snippet}'`,
+				main.includes(snippet),
+				true,
+			),
 		),
 		...(await checkIntermediateIsDiagnosticFree(projectDirectory, label)),
 	];
@@ -3167,6 +3206,20 @@ export const runAsyncIntermediateChecks = async () => {
 				projectDirectory,
 				"a nullable local crossing an await",
 				NULLABLE_STATE_SOURCE,
+			)),
+		);
+		results.push(
+			...(await checkNullableStateFieldBuildCase(
+				projectDirectory,
+				"a nullable local narrowed with == null across an await",
+				NARROWED_NULLABLE_STATE_SOURCE,
+				{
+					includes: [
+						"if (task->celsius.isNull) {",
+						"formatReading(task->celsius.value);",
+						"task->celsius = readTemperature();",
+					],
+				},
 			)),
 		);
 		results.push(

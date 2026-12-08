@@ -7,10 +7,16 @@ import {
 import { makeDiagnostic } from "../errors.js";
 import { parseArrayType } from "./arrays.js";
 import { resolveExpressionType } from "./expressions.js";
+import { isNumericLiteralInCxxFloatRange } from "./numeric-conversions.js";
 import { checkInlineFunctionFieldCapture } from "./object-method-validation.js";
 import { isObjectShapeType } from "./object-shapes.js";
 import { isAssignableTo, isValueAssignable } from "./operators.js";
-import { isNullableType, isNullLiteralNode, TYPE_RANGES } from "./types.js";
+import {
+	getNonNullableType,
+	isNullableType,
+	isNullLiteralNode,
+	TYPE_RANGES,
+} from "./types.js";
 
 const isObjectFieldType = (type, objectTypes) => {
 	return (
@@ -33,6 +39,20 @@ const isNumericFieldConversion = (actualType, expectedType) => {
 	return isNumeric(actualType) && isNumeric(expectedType);
 };
 
+// A nullable field accepts a non-nullable value assignable to its non-nullable
+// part, mirroring the assignment rule (`T` is assignable to `T | null`). Without
+// this, `{ value: 5 as i16 }` would be rejected for a field typed `i16 | null`.
+// A nullable source of a different type (e.g. `u8 | null` into `i16 | null`) is
+// not accepted here: its nullability would be narrowed away and the generated
+// `nullable<i16>{ ... (u8) }` would not compile. The same-type case
+// (`i16 | null` into `i16 | null`) is already handled by `isAssignableTo`.
+const isAssignableToNullableField = (expectedType, actualType) => {
+	if (!isNullableType(expectedType) || isNullableType(actualType)) {
+		return false;
+	}
+	return isAssignableTo(getNonNullableType(expectedType), actualType);
+};
+
 const isEnumMemberOf = (node, expectedType) => {
 	return (
 		Boolean(expectedType) &&
@@ -51,6 +71,68 @@ const isEnumMemberValue = (node, expectedType) => {
 		isEnumMemberOf(node.consequent, expectedType) &&
 		isEnumMemberOf(node.alternate, expectedType)
 	);
+};
+
+// Keys that never hold a child expression: the location range and a node's
+// `type`/`operator` tags are plain metadata, not nested nodes.
+const EXPRESSION_TRAVERSAL_SKIP_KEYS = new Set(["loc", "type", "operator"]);
+
+// Every numeric literal inside an expression, no matter how deep it is nested:
+// binary/conditional operands, call arguments, member/index access, casts,
+// unary signs, parentheses and template substitutions. A literal node carries
+// its own raw lexeme and location, so the diagnostic can anchor on it even when
+// the field value is a compound expression (`1e400 + 0`, `f(1e400)`, …).
+const collectNumericLiteralNodes = (node, literals) => {
+	if (!node || typeof node !== "object") {
+		return literals;
+	}
+	if (Array.isArray(node)) {
+		for (const child of node) {
+			collectNumericLiteralNodes(child, literals);
+		}
+		return literals;
+	}
+	if (
+		node.type === AST_NODE.literal &&
+		typeof node.value === "number" &&
+		typeof node.raw === "string"
+	) {
+		literals.push(node);
+		return literals;
+	}
+	for (const [key, value] of Object.entries(node)) {
+		if (EXPRESSION_TRAVERSAL_SKIP_KEYS.has(key)) {
+			continue;
+		}
+		collectNumericLiteralNodes(value, literals);
+	}
+	return literals;
+};
+
+// A float destination (field or array element) can only store literals that are
+// writable as a C++ floating-point value for that type. A value beyond the C++
+// `double` range (e.g. `1e400`) or beyond the destination `f32` is invalid, not
+// a precision loss: report every offending literal with its own code, anchored
+// on the literal node itself even when it sits inside a larger expression.
+const collectFloatRangeErrors = (expectedType, valueNode) => {
+	const targetType = getNonNullableType(expectedType);
+	if (!FLOAT_TYPES.has(targetType)) {
+		return [];
+	}
+	const errors = [];
+	for (const literalNode of collectNumericLiteralNodes(valueNode, [])) {
+		if (isNumericLiteralInCxxFloatRange(literalNode.raw, targetType)) {
+			continue;
+		}
+		errors.push(
+			makeDiagnostic({
+				code: ERROR_CODE.numericLiteralOutOfRange,
+				params: { value: literalNode.raw, type: targetType },
+				location: literalNode.loc,
+			}),
+		);
+	}
+	return errors;
 };
 
 // Constant value of an array element that is a plain literal or a negated
@@ -121,6 +203,11 @@ const validateArrayLiteralElements = (
 					allowNullObjectDefaults,
 				),
 			);
+			continue;
+		}
+
+		if (FLOAT_TYPES.has(elementType)) {
+			errors.push(...collectFloatRangeErrors(elementType, element));
 			continue;
 		}
 
@@ -209,6 +296,10 @@ export const validateObjectAssignment = (
 		}
 
 		const expectedType = declaredField.type;
+		// The non-nullable part of a nullable field: an array literal is
+		// contextually typed by it (`u8[] | null` accepts `[1, 2]` as `u8[]`), and
+		// a literal value is range-checked against it.
+		const nonNullableExpectedType = getNonNullableType(expectedType);
 
 		if (
 			isNullLiteralNode(property.value) &&
@@ -229,12 +320,22 @@ export const validateObjectAssignment = (
 			continue;
 		}
 
+		const floatRangeErrors = collectFloatRangeErrors(
+			expectedType,
+			property.value,
+		);
+
+		if (floatRangeErrors.length > 0) {
+			errors.push(...floatRangeErrors);
+			continue;
+		}
+
 		// An array literal is contextually typed by the field: its elements are
 		// built into the declared element type, so the literal's own inferred
 		// element type (e.g. i8 from small integer literals) must not be compared
 		// against it. Each element is instead validated against the declared
 		// element type.
-		const expectedArray = parseArrayType(expectedType);
+		const expectedArray = parseArrayType(nonNullableExpectedType);
 
 		if (expectedArray && property.value?.type === AST_NODE.arrayLiteral) {
 			validateArrayLiteralElements(
@@ -251,14 +352,18 @@ export const validateObjectAssignment = (
 			continue;
 		}
 
+		// The payload of a nullable object field is the non-nullable part
+		// (`Inner | null` stores an `Inner`), so the nested literal must be
+		// validated against it. Looking up the raw nullable type misses
+		// `objectTypes["Inner | null"]` and reports a false type mismatch.
 		if (
 			property.value?.type === AST_NODE.objectLiteral &&
-			objectTypes?.[expectedType]
+			objectTypes?.[nonNullableExpectedType]
 		) {
 			errors.push(
 				...validateObjectAssignment(
 					property.value,
-					expectedType,
+					nonNullableExpectedType,
 					objectTypes,
 					resolveNameType,
 					wordSize,
@@ -267,7 +372,7 @@ export const validateObjectAssignment = (
 				),
 				...checkInlineFunctionFieldCapture(
 					property.value,
-					expectedType,
+					nonNullableExpectedType,
 					objectTypes,
 					localNames,
 				),
@@ -297,9 +402,13 @@ export const validateObjectAssignment = (
 
 		const literalValue =
 			property.value?.type === AST_NODE.literal ? property.value.value : null;
+		// A literal is checked against the field's non-nullable part: `{ value: 5 }`
+		// must be accepted by a `u8 | null` field because `5` fits in `u8`, while
+		// `{ value: 300 }` stays rejected. Checking the raw nullable type would
+		// look up a non-existent `TYPE_RANGES["u8 | null"]` and reject every literal.
 		const valueAssignable =
 			(typeof literalValue === "number" || typeof literalValue === "boolean") &&
-			isValueAssignable(literalValue, expectedType);
+			isValueAssignable(literalValue, nonNullableExpectedType);
 
 		if (
 			actualType &&
@@ -307,6 +416,7 @@ export const validateObjectAssignment = (
 			actualType !== expectedType &&
 			!valueAssignable &&
 			!isAssignableTo(expectedType, actualType) &&
+			!isAssignableToNullableField(expectedType, actualType) &&
 			!isNumericFieldConversion(actualType, expectedType)
 		) {
 			errors.push(

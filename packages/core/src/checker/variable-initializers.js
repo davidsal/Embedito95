@@ -11,7 +11,9 @@ import {
 	resolveFunctionReferenceType,
 	resolveSelfFieldForType,
 } from "./expression-objects.js";
-import { resolveExpressionType } from "./expressions.js";
+import { resolveExpressionType, resolveReceiverType } from "./expressions.js";
+import { getNarrowingKey } from "./narrowing.js";
+import { resolveNarrowedType } from "./narrowing-regions.js";
 import { encodeObjectShape, resolveObjectFieldType } from "./object-shapes.js";
 import {
 	resolveConstIntegerType,
@@ -47,6 +49,7 @@ export const resolveInitializerType = (
 	wordSize,
 	objectTypes,
 	resolveImportedFunction = null,
+	narrowingRegions = null,
 ) => {
 	if (!initializer) {
 		return isLet ? wordType : null;
@@ -56,26 +59,41 @@ export const resolveInitializerType = (
 	}
 	if (initializer.type === AST_NODE.memberExpression) {
 		if (initializer.object?.type === AST_NODE.thisExpression) {
-			return (
+			const fieldType =
 				resolveSelfFieldForType(initializer.property?.name, objectTypes)
-					?.type ?? null
+					?.type ?? null;
+			return resolveNarrowedType(
+				fieldType,
+				getNarrowingKey(initializer),
+				initializer.loc,
+				narrowingRegions,
 			);
 		}
-		if (
-			initializer.object?.type === AST_NODE.identifier &&
-			initializer.property?.type === AST_NODE.identifier
-		) {
-			const objectType = resolveNameType?.(initializer.object.name);
-			const fieldType = objectType
-				? resolveObjectFieldType(
-						objectType,
-						initializer.property.name,
+		const objectType =
+			initializer.object?.type === AST_NODE.identifier
+				? resolveNameType?.(initializer.object.name)
+				: resolveReceiverType(
+						initializer.object,
+						resolveNameType,
+						resolveCallType,
+						wordSize,
 						objectTypes,
-					)
-				: null;
-			if (fieldType) {
-				return fieldType;
-			}
+						{ ast, wordType },
+					);
+		const fieldType = objectType
+			? resolveObjectFieldType(
+					objectType,
+					initializer.property?.name,
+					objectTypes,
+				)
+			: null;
+		if (fieldType) {
+			return resolveNarrowedType(
+				fieldType,
+				getNarrowingKey(initializer),
+				initializer.loc,
+				narrowingRegions,
+			);
 		}
 		return initializer.object?.type === AST_NODE.identifier
 			? UNRESOLVED_TYPE
@@ -157,6 +175,7 @@ export const resolveInitializerType = (
 			wordSize,
 			objectTypes,
 			resolveImportedFunction,
+			narrowingRegions,
 		);
 	}
 	if (initializer.type === AST_NODE.literal) {

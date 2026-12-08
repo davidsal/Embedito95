@@ -1476,6 +1476,149 @@ const checkConstantIntegerFloatHover = async () => {
 	];
 };
 
+const OBJECT_FLOAT_PRECISION_HOVER_SOURCE = [
+	"type Reading = { value: f32 | null, wide: f64 | null }",
+	"const make = () => {",
+	"    const reading: Reading = { value: 1.123456789012345, wide: 9007199254740993 }",
+	"}",
+].join("\n");
+
+const checkObjectFloatPrecisionHover = async () => {
+	const decimalHover = await hoverInDocument(
+		DOCUMENT_URI,
+		OBJECT_FLOAT_PRECISION_HOVER_SOURCE,
+		findPosition(OBJECT_FLOAT_PRECISION_HOVER_SOURCE, "value: 1.123", 0),
+	);
+	const largeIntegerHover = await hoverInDocument(
+		DOCUMENT_URI,
+		OBJECT_FLOAT_PRECISION_HOVER_SOURCE,
+		findPosition(OBJECT_FLOAT_PRECISION_HOVER_SOURCE, "wide: 9007", 0),
+	);
+	return [
+		expectEqual(
+			"LSP hover warns about a non-exact f32 decimal in a nullable field",
+			decimalHover,
+			"```e95\nvalue: f32 | null\n```\n\n⚠ `value` is `f64` and may lose precision when stored as `f32 | null`.",
+		),
+		expectEqual(
+			"LSP hover warns about a non-exact f64 integer from its raw lexeme",
+			largeIntegerHover,
+			"```e95\nwide: f64 | null\n```\n\n⚠ `wide` is `i64` and may lose precision when stored as `f64 | null`.",
+		),
+	];
+};
+
+// The precision warning follows the lexeme's exact value, not its inferred
+// type: `3.4e38` and `9007199254740993.0` are inexact even though they infer as
+// `f32`, while `1.5` and `9007199254740992.0` are exact.
+const DECIMAL_EXACTNESS_HOVER_SOURCE = [
+	"type Reading = { value: f32 | null, wide: f64 | null }",
+	"const make = () => {",
+	"    const reading: Reading = { value: 3.4e38, wide: 9007199254740993.0 }",
+	"    const exact: Reading = { value: 1.5, wide: 9007199254740992.0 }",
+	"}",
+].join("\n");
+
+const checkDecimalExactnessHover = async () => {
+	const inexactF32Hover = await hoverInDocument(
+		DOCUMENT_URI,
+		DECIMAL_EXACTNESS_HOVER_SOURCE,
+		findPosition(DECIMAL_EXACTNESS_HOVER_SOURCE, "value: 3.4e38", 0),
+	);
+	const inexactF64Hover = await hoverInDocument(
+		DOCUMENT_URI,
+		DECIMAL_EXACTNESS_HOVER_SOURCE,
+		findPosition(DECIMAL_EXACTNESS_HOVER_SOURCE, "wide: 9007199254740993.0", 0),
+	);
+	const exactF32Hover = await hoverInDocument(
+		DOCUMENT_URI,
+		DECIMAL_EXACTNESS_HOVER_SOURCE,
+		findPosition(
+			DECIMAL_EXACTNESS_HOVER_SOURCE,
+			"exact: Reading = { value: 1.5",
+			"exact: Reading = { ".length,
+		),
+	);
+	const exactF64Hover = await hoverInDocument(
+		DOCUMENT_URI,
+		DECIMAL_EXACTNESS_HOVER_SOURCE,
+		findPosition(DECIMAL_EXACTNESS_HOVER_SOURCE, "wide: 9007199254740992.0", 0),
+	);
+	return [
+		expectEqual(
+			"LSP hover warns about an inexact `f32` exponent lexeme",
+			inexactF32Hover,
+			"```e95\nvalue: f32 | null\n```\n\n⚠ `value` is `f32` and may lose precision when stored as `f32 | null`.",
+		),
+		expectEqual(
+			"LSP hover warns about an inexact `f64` decimal integer lexeme",
+			inexactF64Hover,
+			"```e95\nwide: f64 | null\n```\n\n⚠ `wide` is `f32` and may lose precision when stored as `f64 | null`.",
+		),
+		expectEqual(
+			"LSP hover stays warning-free for an exact `f32` decimal",
+			exactF32Hover,
+			"```e95\nvalue: f32 | null\n```",
+		),
+		expectEqual(
+			"LSP hover stays warning-free for an exact `f64` decimal integer",
+			exactF64Hover,
+			"```e95\nwide: f64 | null\n```",
+		),
+	];
+};
+
+const NEGATIVE_OBJECT_FLOAT_HOVER_SOURCE = [
+	"type Reading = { value: f32 | null, wide: f64 | null }",
+	"const make = () => {",
+	"    const reading: Reading = { value: -16777217, wide: -9007199254740993 }",
+	"    const exact: Reading = { value: -16777216, wide: -9007199254740992 }",
+	"}",
+].join("\n");
+
+const checkNegativeObjectFloatHover = async () => {
+	const exactLosesPrecisionHover = await hoverInDocument(
+		DOCUMENT_URI,
+		NEGATIVE_OBJECT_FLOAT_HOVER_SOURCE,
+		findPosition(NEGATIVE_OBJECT_FLOAT_HOVER_SOURCE, "value: -16777217", 0),
+	);
+	const exactF64Hover = await hoverInDocument(
+		DOCUMENT_URI,
+		NEGATIVE_OBJECT_FLOAT_HOVER_SOURCE,
+		findPosition(
+			NEGATIVE_OBJECT_FLOAT_HOVER_SOURCE,
+			"const exact: Reading = { value: -16777216",
+			"const exact: Reading = { ".length,
+		),
+	);
+	const inexactF64Hover = await hoverInDocument(
+		DOCUMENT_URI,
+		NEGATIVE_OBJECT_FLOAT_HOVER_SOURCE,
+		findPosition(
+			NEGATIVE_OBJECT_FLOAT_HOVER_SOURCE,
+			"wide: -9007199254740993",
+			0,
+		),
+	);
+	return [
+		expectEqual(
+			"LSP hover warns about a non-exact negative f32 integer",
+			exactLosesPrecisionHover,
+			"```e95\nvalue: f32 | null\n```\n\n⚠ `value` is `i32` and may lose precision when stored as `f32 | null`.",
+		),
+		expectEqual(
+			"LSP hover stays warning-free for an exact negative f32 integer",
+			exactF64Hover,
+			"```e95\nvalue: f32 | null\n```",
+		),
+		expectEqual(
+			"LSP hover warns about a non-exact negative f64 integer",
+			inexactF64Hover,
+			"```e95\nwide: f64 | null\n```\n\n⚠ `wide` is `i64` and may lose precision when stored as `f64 | null`.",
+		),
+	];
+};
+
 const checkKnownValueRangeReasonHover = async () => {
 	const literalHover = await hoverInDocument(
 		DOCUMENT_URI,
@@ -2301,6 +2444,9 @@ export const runLspHoverChecks = async () => {
 		...(await checkMathWidthArgumentHover()),
 		...(await checkParameterCastHover()),
 		...(await checkConstantIntegerFloatHover()),
+		...(await checkObjectFloatPrecisionHover()),
+		...(await checkDecimalExactnessHover()),
+		...(await checkNegativeObjectFloatHover()),
 		...(await checkKnownValueRangeReasonHover()),
 		...(await checkSelfAndObjectFieldCastHover()),
 		...(await checkImplicitReceiverHoverIsEmpty()),

@@ -6,7 +6,11 @@ import {
 	resolveCheckExpressionType,
 } from "./comparisons.js";
 import { resolveExpressionType } from "./expressions.js";
-import { createNarrowedTypeResolver } from "./narrowing.js";
+import { getNarrowingKey } from "./narrowing.js";
+import {
+	createNarrowedTypeResolver,
+	resolveNarrowedType,
+} from "./narrowing-regions.js";
 import { checkInlineFunctionFieldCapture } from "./object-method-validation.js";
 import { validateObjectAssignment } from "./object-validation.js";
 import { checkTernaryAgainstParam, checkTernaryExpression } from "./ternary.js";
@@ -179,17 +183,33 @@ export const buildCheckContext = ({
 					objectTypes,
 				)
 			: null;
+		// A member read narrowed by `!= null` behaves as its non-null type, so a
+		// typed declaration (`const x: f32 = obj.field`) accepts it inside the
+		// narrowed region exactly like a bare identifier.
+		const narrowedRhsType =
+			rhsNode?.type === AST_NODE.memberExpression
+				? resolveNarrowedType(
+						rhsType,
+						getNarrowingKey(rhsNode),
+						rhsNode.loc,
+						narrowingRegions,
+					)
+				: rhsType;
 
 		if (
-			rhsType &&
-			isNullableType(rhsType) &&
+			narrowedRhsType &&
+			isNullableType(narrowedRhsType) &&
 			targetType &&
 			!isNullableType(targetType)
 		) {
 			errors.push(
 				makeDiagnostic({
 					code: ERROR_CODE.assignmentTypeMismatch,
-					params: { name: name ?? "?", type: targetType, rhsType },
+					params: {
+						name: name ?? "?",
+						type: targetType,
+						rhsType: narrowedRhsType,
+					},
 					location,
 				}),
 			);
@@ -199,12 +219,14 @@ export const buildCheckContext = ({
 		const nonNullTarget = targetType
 			? getNonNullableType(targetType)
 			: targetType;
-		const nonNullRhs = rhsType ? getNonNullableType(rhsType) : rhsType;
+		const nonNullRhs = narrowedRhsType
+			? getNonNullableType(narrowedRhsType)
+			: narrowedRhsType;
 		const nonNullCallRhs = callAwareRhsType
 			? getNonNullableType(callAwareRhsType)
 			: null;
 		const taskRhsType = isAsyncTaskType(nonNullRhs)
-			? rhsType
+			? narrowedRhsType
 			: isAsyncTaskType(nonNullCallRhs)
 				? callAwareRhsType
 				: null;
@@ -221,7 +243,11 @@ export const buildCheckContext = ({
 		const targetIsChar = CHARACTER_TYPES.has(nonNullTarget);
 		const rhsIsChar = CHARACTER_TYPES.has(nonNullRhs);
 
-		if (rhsType && !isNullLiteralNode(rhsNode) && (targetIsChar || rhsIsChar)) {
+		if (
+			narrowedRhsType &&
+			!isNullLiteralNode(rhsNode) &&
+			(targetIsChar || rhsIsChar)
+		) {
 			if (targetIsChar !== rhsIsChar) {
 				errors.push(
 					makeDiagnostic({
@@ -229,7 +255,7 @@ export const buildCheckContext = ({
 						params: {
 							name: name ?? "?",
 							type: targetType,
-							rhsType,
+							rhsType: narrowedRhsType,
 						},
 						location,
 					}),
@@ -243,7 +269,7 @@ export const buildCheckContext = ({
 						params: {
 							name: name ?? "?",
 							type: targetType,
-							rhsType,
+							rhsType: narrowedRhsType,
 						},
 						location,
 					}),
@@ -398,6 +424,7 @@ export const buildCheckContext = ({
 		resolveImportedName,
 		resolveCallType,
 		wordSize,
+		narrowingRegions,
 		rangeScopes,
 		registerVariableRange,
 		resolveVariableRange,

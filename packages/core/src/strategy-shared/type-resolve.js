@@ -1,6 +1,7 @@
 import {
 	decodeObjectShape,
 	flattenLogicalChain,
+	getNarrowingKey,
 	getNonNullableType,
 	inferLiteralType,
 	isNarrowedAt,
@@ -11,6 +12,7 @@ import {
 	resolveArrayMethod,
 	resolveLiteralDataType,
 	resolveLogicalResultType,
+	resolveNarrowedType,
 	resolveNegationType,
 	resolveStringMethod,
 	unwrapAsyncTaskType,
@@ -152,9 +154,14 @@ const resolveMemberDataType = (node, context) => {
 	if (!receiverType) {
 		return UNRESOLVED_TYPE;
 	}
-	return (
+	const fieldType =
 		resolveObjectFieldType(receiverType, node.property?.name, context) ??
-		UNRESOLVED_TYPE
+		UNRESOLVED_TYPE;
+	return resolveNarrowedType(
+		fieldType,
+		getNarrowingKey(node),
+		node.loc,
+		context.narrowingRegions,
 	);
 };
 

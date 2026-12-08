@@ -47,18 +47,29 @@ export {
 	flattenLogicalChain,
 	resolveLogicalResultType,
 } from "./logical.js";
+export { getNarrowingKey } from "./narrowing.js";
+export { collectNullNarrowing } from "./narrowing-collect.js";
 export {
-	collectNullNarrowing,
 	createNarrowedTypeResolver,
 	isNarrowedAt,
+	resolveNarrowedType,
 	resolveNarrowedTypeAt,
-} from "./narrowing.js";
+} from "./narrowing-regions.js";
+export {
+	fitsCxxIntegerLiteral,
+	isIntegerLiteralRaw,
+	isNumericLiteralExactlyRepresentableInFloat,
+	isNumericLiteralInCxxFloatRange,
+	isNumericLiteralValueExactlyRepresentableInFloat,
+	resolveNumericLiteralRaw,
+} from "./numeric-conversions.js";
 export {
 	decodeFunctionType,
 	decodeObjectShape,
 	isObjectShapeType,
 } from "./object-shapes.js";
 export {
+	isAssignableTo,
 	normalizeOperandTypes,
 	resolveBinaryOperationType,
 } from "./operators.js";

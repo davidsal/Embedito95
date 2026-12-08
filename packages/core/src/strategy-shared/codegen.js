@@ -1,5 +1,6 @@
 import { collectNullNarrowing, resolveProjectTypes } from "../checker/index.js";
 import { AST_NODE } from "../constants.js";
+import { renderAssignmentExpression } from "./assignment-render.js";
 import { transformClosureFactories } from "./closures.js";
 import {
 	assembleMainParts,
@@ -170,6 +171,7 @@ export const generateCode = ({
 		resolveLibraryEnumMember: makeLibraryEnumMemberResolver(libraryModules),
 		renderFunctionExpression,
 		renderHoistedFunctionExpression,
+		renderAssignmentExpression,
 		float64Software: isSoftwareFloat64(platform),
 	});
 

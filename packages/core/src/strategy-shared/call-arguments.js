@@ -1,9 +1,9 @@
 import {
 	getNonNullableType,
+	isNullableType,
 	isNumericType,
 	rangeFitsWithin,
 	resolveOverloadSignature,
-	resolveVisibleReferenceBinding,
 	TYPE_RANGES,
 } from "../checker/index.js";
 import { INTEGER_TYPES } from "../checker/types.js";
@@ -11,6 +11,8 @@ import { AST_NODE, DATA_TYPE, FLOAT_TYPES } from "../constants.js";
 import { isFloatType } from "./c-types.js";
 import { isFloatToIntegerCast } from "./cast.js";
 import { renderExpression } from "./expression.js";
+import { renderObjectLiteralForType } from "./object-literal-render.js";
+import { renderOptionalWrap, resolveOptionalEntry } from "./optional-value.js";
 import {
 	expressionDataType,
 	makeThisFieldResolver,
@@ -227,6 +229,23 @@ const castArgument = (
 	return `(${context.toCType(paramType)})(${rendered})`;
 };
 
+// Boxes a typed object literal as the shared handle value `Object<T>(T{…})`.
+// A nullable parameter wraps the engaged payload as
+// `nullable<Object<T>>{ false, Object<T>(T{…}) }` instead of constructing the
+// whole nullable type with a null storage ctype.
+const wrapObjectHandleArgument = (rendered, paramType, context) => {
+	const nonNullType = getNonNullableType(paramType);
+	const boxed = `${context.toCType(nonNullType)}(${context.objectStorageCType(nonNullType)}${rendered})`;
+	if (!isNullableType(paramType)) {
+		return boxed;
+	}
+	return renderOptionalWrap(
+		resolveOptionalEntry(paramType, context),
+		boxed,
+		context.float64Software,
+	);
+};
+
 const renderArgument = (
 	argument,
 	index,
@@ -243,13 +262,15 @@ const renderArgument = (
 		context.isObjectHandle?.(paramType);
 	const savedFloatContext = context.floatContext;
 	context.floatContext = resolveArgumentFloatContext(paramType);
-	const rendered = renderExpression(argument, context, lines);
+	const rendered =
+		renderObjectLiteralForType(argument, paramType, context, lines) ??
+		renderExpression(argument, context, lines);
 	context.floatContext = savedFloatContext;
 	if (!rendered) {
 		return rendered;
 	}
 	if (shouldWrap) {
-		return `${context.toCType(paramType)}(${context.objectStorageCType(paramType)}${rendered})`;
+		return wrapObjectHandleArgument(rendered, paramType, context);
 	}
 	return castArgument(
 		rendered,

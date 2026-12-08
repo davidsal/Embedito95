@@ -218,6 +218,7 @@ export const checkFunctionReturnChecks = (state) => {
 				state.ast,
 				state.objectTypes,
 				state.errors,
+				state.context.narrowingRegions,
 			);
 		},
 	});
@@ -235,6 +236,7 @@ export const checkFunctionReturnChecks = (state) => {
 			state.ast,
 			state.objectTypes,
 			state.errors,
+			state.context.narrowingRegions,
 		);
 	}
 };

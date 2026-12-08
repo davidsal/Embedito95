@@ -2,14 +2,12 @@ import {
 	decodeFunctionType,
 	decodeObjectShape,
 	getNonNullableType,
-	isNarrowedAt,
 	isNullableType,
 	isNullLiteralNode,
 	isObjectShapeType,
 	parseArrayType,
 	resolveVariableType,
 } from "../checker/index.js";
-import { resolveObjectFieldType } from "../checker/object-shapes.js";
 import { evaluateConstant } from "../const-eval.js";
 import {
 	AST_NODE,
@@ -17,8 +15,12 @@ import {
 	DATA_TYPE,
 	UNRESOLVED_TYPE,
 } from "../constants.js";
+import {
+	renderAssignmentExpression,
+	renderNullableArrayLiteral,
+} from "./assignment-render.js";
 import { isFloatType } from "./c-types.js";
-import { isFloatToIntegerCast, storageCast } from "./cast.js";
+import { storageCast } from "./cast.js";
 import {
 	renderArrayDeclaration,
 	resolveArrayElementType,
@@ -27,14 +29,10 @@ import {
 	isObjectHandleCast,
 	renderExpression,
 	renderFoldedValue,
-	resolveMemberReceiverType,
 } from "./expression.js";
 import { formatFloat64Literal } from "./float-format.js";
 import { renderDecodedFunctionPointer } from "./function-pointer.js";
-import {
-	renderArrayFieldValue,
-	renderTypedObjectLiteral,
-} from "./object-literal-render.js";
+import { renderObjectLiteralForType } from "./object-literal-render.js";
 import {
 	renderOptionalNull,
 	renderOptionalWrap,
@@ -71,41 +69,6 @@ const contextImportedFunctionResolver = (context) => {
 	};
 };
 
-const resolveObjectAssignmentHandleTarget = (
-	targetType,
-	leftIsIdentifier,
-	node,
-	context,
-) => {
-	if (context.isObjectHandle?.(targetType)) {
-		return targetType;
-	}
-	if (leftIsIdentifier || node.operator !== "=") {
-		return null;
-	}
-	const memberType = resolveMemberReceiverType(node.left, context);
-	if (memberType && context.isObjectHandle?.(memberType)) {
-		return memberType;
-	}
-	return null;
-};
-
-// An array literal stored into a nullable array payload has no expression type
-// of its own, so it must be built with the payload's element type and wrapped:
-// `nullable<core_array::Array<E>>{ false, core_array::Array<E>(...) }`. The
-// element-wise constructor is the same one object-field array literals use, so
-// `E` is resolved once from the target type (never from the literal).
-const renderNullableArrayLiteral = (targetType, initNode, context, lines) => {
-	if (initNode?.type !== AST_NODE.arrayLiteral) {
-		return null;
-	}
-	const payloadType = getNonNullableType(targetType);
-	if (!parseArrayType(payloadType)) {
-		return null;
-	}
-	return renderArrayFieldValue(initNode, payloadType, context, lines);
-};
-
 const renderNullableStoredValue = (
 	targetType,
 	initNode,
@@ -113,6 +76,7 @@ const renderNullableStoredValue = (
 	stored,
 	context,
 	lines,
+	forceWrap = false,
 ) => {
 	if (!isNullableType(targetType) || !initNode || isNullLiteralNode(initNode)) {
 		return null;
@@ -130,7 +94,7 @@ const renderNullableStoredValue = (
 			context.float64Software,
 		);
 	}
-	const wrapsNonNullValue = rhsType && !isNullableType(rhsType);
+	const wrapsNonNullValue = forceWrap || (rhsType && !isNullableType(rhsType));
 	return wrapsNonNullValue
 		? renderOptionalWrap(
 				resolveOptionalEntry(targetType, context),
@@ -172,6 +136,7 @@ export const renderVariableDeclaration = (node, context, lines) => {
 		context.wordSize,
 		context.objectTypes,
 		contextImportedFunctionResolver(context),
+		context.narrowingRegions,
 	);
 	const memberEnum =
 		resolvedType === UNRESOLVED_TYPE &&
@@ -231,13 +196,18 @@ export const renderVariableDeclaration = (node, context, lines) => {
 					context.float64Software,
 				)
 			: null;
-	const objectStorageFields = isObjectShapeType(variableType)
-		? (decodeObjectShape(variableType) ?? null)
-		: (context.objectTypes?.[variableType]?.fields ?? null);
-	const typedObjectLiteralInit =
-		declaration?.init?.type === AST_NODE.objectLiteral && objectStorageFields
-			? renderTypedObjectLiteral(declaration.init, variableType, context, lines)
-			: null;
+	const nullableStorageType = getNonNullableType(variableType);
+	const objectStorageFields = isObjectShapeType(nullableStorageType)
+		? (decodeObjectShape(nullableStorageType) ?? null)
+		: (context.objectTypes?.[nullableStorageType]?.fields ?? null);
+	const typedObjectLiteralInit = objectStorageFields
+		? renderObjectLiteralForType(
+				declaration?.init,
+				variableType,
+				context,
+				lines,
+			)
+		: null;
 	const renderedInit =
 		nullInit ??
 		(typedObjectLiteralInit !== null
@@ -252,8 +222,9 @@ export const renderVariableDeclaration = (node, context, lines) => {
 					: renderGroupedExpression(declaration.init, context, lines)
 				: renderDefaultInitializer(variableType, context));
 	const handleWrappedInit =
-		typedObjectLiteralInit !== null && context.isObjectHandle?.(variableType)
-			? `${context.toCType(variableType)}(${context.objectStorageCType(variableType)}${typedObjectLiteralInit})`
+		typedObjectLiteralInit !== null &&
+		context.isObjectHandle?.(nullableStorageType)
+			? `${context.toCType(nullableStorageType)}(${context.objectStorageCType(nullableStorageType)}${typedObjectLiteralInit})`
 			: renderedInit;
 	const storedInit =
 		declaration?.init?.type === AST_NODE.literal || foldedValue !== null
@@ -272,6 +243,7 @@ export const renderVariableDeclaration = (node, context, lines) => {
 		storedInit,
 		context,
 		lines,
+		typedObjectLiteralInit !== null,
 	);
 	lines.push(
 		`${kindPrefix}${cType} ${name} = ${nullableStoredInit ?? storedInit};`,
@@ -293,6 +265,7 @@ export const renderForInit = (node, context, lines) => {
 			context.wordSize,
 			context.objectTypes,
 			contextImportedFunctionResolver(context),
+			context.narrowingRegions,
 		);
 		const memberEnum =
 			resolvedType === UNRESOLVED_TYPE &&
@@ -350,149 +323,6 @@ export const renderForInit = (node, context, lines) => {
 		return `${context.toCType(variableType)} ${declaration?.id?.name} = ${nullableInit ?? renderedInit}`;
 	}
 	return renderExpression(node, context, lines);
-};
-
-// Resolves the declared type of an assignment target when it is nullable: an
-// identifier whose type is nullable, or an optional object field (stored as
-// `nullable<T>`). Lets `x = null` / `obj.field = null` emit the correctly typed
-// `nullable<T>{ true, zero }` instead of the generic null literal.
-const resolveNullableTargetType = (node, context) => {
-	if (node?.type === AST_NODE.identifier) {
-		const type = context.resolveNameType?.(node.name, node.loc) ?? null;
-		return isNullableType(type) ? type : null;
-	}
-	if (node?.type === AST_NODE.memberExpression) {
-		const receiverType =
-			node.object?.type === AST_NODE.thisExpression
-				? context.selfType
-				: resolveMemberReceiverType(node.object, context);
-		const field =
-			context.objectTypes?.[receiverType]?.fields?.[node.property?.name];
-		if (field?.optional || isNullableType(field?.type)) {
-			return field.type;
-		}
-		return null;
-	}
-	return null;
-};
-
-// Wraps/unwraps the RHS of `target = value` when the target is nullable: a null
-// RHS becomes `nullable<T>{ true, zero }`, a non-null value into a nullable
-// target becomes `nullable<T>{ false, value }`.
-const renderNullableAssignmentValue = (
-	node,
-	stored,
-	rhsType,
-	context,
-	lines,
-) => {
-	if (node.operator !== "=") {
-		return null;
-	}
-	const targetType = resolveNullableTargetType(node.left, context);
-	if (!targetType) {
-		return null;
-	}
-	const entry = resolveOptionalEntry(targetType, context);
-	if (isNullLiteralNode(node.right)) {
-		return renderOptionalNull(entry, context.float64Software);
-	}
-	const arrayLiteral = renderNullableArrayLiteral(
-		targetType,
-		node.right,
-		context,
-		lines,
-	);
-	if (arrayLiteral) {
-		return renderOptionalWrap(entry, arrayLiteral, context.float64Software);
-	}
-	if (!rhsType || isNullableType(rhsType)) {
-		return null;
-	}
-	return renderOptionalWrap(entry, stored, context.float64Software);
-};
-
-// Renders `target <op> value` using the declared type of the target. A plain
-// `=` on a narrowed nullable must assign through the declared `nullable<T>`
-// name (the RHS is wrapped by renderNullableAssignmentValue); only compound
-// operators read the narrowed `.value`. Reused by expression statements and by
-// the for init/update clauses so neither emits `<name>.value = nullable<T>{…}`.
-export const renderAssignmentExpression = (node, context, lines) => {
-	const leftIsIdentifier = node.left?.type === AST_NODE.identifier;
-	const thisFieldType =
-		node.left?.type === AST_NODE.memberExpression &&
-		node.left.object?.type === AST_NODE.thisExpression
-			? (context.objectTypes?.[context.selfType]?.fields?.[
-					node.left.property?.name
-				]?.type ?? null)
-			: null;
-	const memberFieldType =
-		node.left?.type === AST_NODE.memberExpression && !thisFieldType
-			? resolveObjectFieldType(
-					resolveMemberReceiverType(node.left.object, context),
-					node.left.property?.name,
-					context.objectTypes,
-				)
-			: null;
-	const targetName = leftIsIdentifier ? node.left?.name : null;
-	const targetType = targetName
-		? (context.resolveNameType(targetName) ?? null)
-		: (thisFieldType ?? memberFieldType);
-	context.floatContext = isFloatType(targetType) ? targetType : null;
-	const isLiteral = node.right?.type === AST_NODE.literal;
-	const rhsType = expressionDataType(
-		node.right,
-		context.resolveNameType,
-		context.ast,
-		context.floatContext,
-		context.resolveCallType,
-		context.wordSize,
-		makeThisFieldResolver(context),
-		context.narrowingRegions,
-		makeThisMethodResolver(context),
-		context.objectTypes,
-	);
-	const renderedLeft = leftIsIdentifier
-		? node.operator !== "=" &&
-			isNarrowedAt(node.left.name, node.left.loc, context.narrowingRegions) &&
-			isNullableType(targetType)
-			? `${targetName}.value`
-			: targetName
-		: renderExpression(node.left, context, lines);
-	const rendered = renderGroupedExpression(node.right, context, lines);
-	const handleTargetType = resolveObjectAssignmentHandleTarget(
-		targetType,
-		leftIsIdentifier,
-		node,
-		context,
-	);
-	const objectLiteralInit =
-		node.right?.type === AST_NODE.objectLiteral &&
-		node.operator === "=" &&
-		handleTargetType
-			? `${context.toCType(handleTargetType)}(${context.objectStorageCType(handleTargetType)}${rendered})`
-			: null;
-	const floatTruncation = isFloatToIntegerCast(rhsType, targetType);
-	const skipStorageCast =
-		Boolean(objectLiteralInit) ||
-		((isLiteral || Boolean(memberFieldType)) && !floatTruncation);
-	const stored = skipStorageCast
-		? (objectLiteralInit ?? rendered)
-		: storageCast(
-				rendered,
-				targetType,
-				rhsType,
-				context.wordCType,
-				context.toCType,
-			);
-	const nullableStored = renderNullableAssignmentValue(
-		node,
-		stored,
-		rhsType,
-		context,
-		lines,
-	);
-	return `${renderedLeft} ${node.operator} ${nullableStored ?? stored}`;
 };
 
 export const renderExpressionStatement = (node, context, lines) => {

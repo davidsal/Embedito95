@@ -13,6 +13,7 @@ export const resolveVariableType = (
 	wordSize,
 	objectTypes,
 	resolveImportedFunction = null,
+	narrowingRegions = null,
 ) => {
 	const declaration = getDeclaration(statement);
 	if (!declaration) {
@@ -34,6 +35,7 @@ export const resolveVariableType = (
 		wordSize,
 		objectTypes,
 		resolveImportedFunction,
+		narrowingRegions,
 	);
 };
 
@@ -110,6 +112,7 @@ const handleCollectEnter = (state, node) => {
 			state.wordSize,
 			state.objectTypes,
 			state.resolveImportedFunction,
+			state.narrowingRegions,
 		);
 		registerScopedType(state, name, type);
 	}
@@ -146,6 +149,7 @@ export const collectVariableTypes = (
 	wordSize,
 	objectTypes,
 	resolveImportedFunction = null,
+	narrowingRegions = null,
 ) => {
 	const state = {
 		ast,
@@ -154,6 +158,7 @@ export const collectVariableTypes = (
 		wordSize,
 		objectTypes,
 		resolveImportedFunction,
+		narrowingRegions,
 		flatTypes: new Map(),
 		rootScope: createScope(null, ast.loc ?? null),
 		scopeStack: [],

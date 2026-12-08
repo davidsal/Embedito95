@@ -2080,6 +2080,135 @@ const checkValidAnonymousFunctionsHaveNoDiagnostics = () => {
 	);
 };
 
+const NARROWING_CALL_MUTATION_SOURCE = [
+	"type Reading = { value: f32 | null }",
+	"const take = (value: f32): f32 => { return value }",
+	"const clear = (target: Reading) => { target.value = null }",
+	"const use = (reading: Reading) => {",
+	"    if (reading.value != null) {",
+	"        clear(reading)",
+	"        take(reading.value)",
+	"    }",
+	"}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    use({ value: null })",
+	"}",
+	"main()",
+].join("\n");
+
+const MEMBER_NARROWING_ACCEPTED_SOURCE = [
+	"type Reading = { value: f32 | null }",
+	"const take = (value: f32): f32 => { return value }",
+	"const use = (reading: Reading) => {",
+	"    if (reading.value != null) {",
+	"        take(reading.value)",
+	"    }",
+	"}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    use({ value: null })",
+	"}",
+	"main()",
+].join("\n");
+
+const checkNarrowedMemberArgumentHasNoLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(MEMBER_NARROWING_ACCEPTED_SOURCE);
+	return expectEqual(
+		"LSP shows no diagnostic for a narrowed member argument",
+		countErrorDiagnostics(diagnostics),
+		0,
+	);
+};
+
+const MEMBER_NARROWING_REJECTED_SOURCE = [
+	"type Reading = { value: f32 | null }",
+	"const take = (value: f32): f32 => { return value }",
+	"const use = (reading: Reading) => {",
+	"    take(reading.value)",
+	"}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    use({ value: null })",
+	"}",
+	"main()",
+].join("\n");
+
+const checkNullableMemberArgumentLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(MEMBER_NARROWING_REJECTED_SOURCE);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	return expectEqual(
+		"LSP reports a nullable member argument outside narrowing",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic?.severity,
+			errorDiagnostic
+				? `${errorDiagnostic.range.start.line + 1}:${errorDiagnostic.range.start.character + 1}`
+				: "none",
+		].join("|"),
+		[1, ERROR_CODE.argumentTypeMismatch, LSP_SEVERITY.error, "4:10"].join("|"),
+	);
+};
+
+const MEMBER_NARROWING_METHOD_SOURCE = [
+	"type Reading = { value: f32 | null }",
+	"type Sink = { put: (value: f32) => void }",
+	"const use = (reading: Reading, sink: Sink) => {",
+	"    if (reading.value != null) {",
+	"        sink.put(reading.value)",
+	"    }",
+	"}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    use({ value: null }, { put: (value: f32) => { return } })",
+	"}",
+	"main()",
+].join("\n");
+
+const checkNarrowedMemberMethodArgumentHasNoLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(MEMBER_NARROWING_METHOD_SOURCE);
+	return expectEqual(
+		"LSP shows no diagnostic for a narrowed member method argument",
+		countErrorDiagnostics(diagnostics),
+		0,
+	);
+};
+
+const checkNarrowingCallMutationLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(NARROWING_CALL_MUTATION_SOURCE);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	return expectEqual(
+		"LSP reports the member as nullable again after a call mutates its receiver",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic?.message,
+			errorDiagnostic
+				? `${errorDiagnostic.range.start.line + 1}:${errorDiagnostic.range.start.character + 1}`
+				: "none",
+		].join("|"),
+		[
+			1,
+			ERROR_CODE.argumentTypeMismatch,
+			formatDiagnosticMessage({
+				code: ERROR_CODE.argumentTypeMismatch,
+				params: {
+					name: "value",
+					expected: "f32",
+					actual: "f32 | null",
+					value: "reading.value",
+				},
+			}),
+			"7:14",
+		].join("|"),
+	);
+};
+
 export const runLspDiagnosticsChecks = async () => {
 	return [
 		checkMissingImportBraceReportsSingleError(),
@@ -2129,12 +2258,368 @@ export const runLspDiagnosticsChecks = async () => {
 		checkLocalErrorHasPriorityOverMissingSetupCall(),
 		checkMissingSetupCallShownWithoutLocalErrors(),
 		checkEntryPointNotCalledLspDiagnostic(),
+		checkNarrowingCallMutationLspDiagnostic(),
+		checkNarrowedMemberArgumentHasNoLspDiagnostic(),
+		checkNullableMemberArgumentLspDiagnostic(),
+		checkNarrowedMemberMethodArgumentHasNoLspDiagnostic(),
+		checkShadowResumeLspDiagnostic(),
+		checkCapturedClosureLspDiagnostic(),
+		checkCapturedBreakLoopLspDiagnostic(),
+		checkCallbackParameterLspDiagnostic(),
+		checkWrapperLspDiagnostic(),
+		checkReturnedReceiverLspDiagnostic(),
+		checkNarrowedMemberNullableParameterLspDiagnostic(),
+		checkNestedNullableObjectLiteralLspDiagnostics(),
+		checkUnrelatedCallKeepsNarrowingLspDiagnostic(),
 		checkExactlyOneVisibleErrorPerFile(),
 		checkWarningsAreAllEmitted(),
 		checkShadowedUnusedLocalLspDiagnostic(),
 		checkUnusedParameterLspDiagnostic(),
 		await checkCoreLibraryDocumentHasNoDuplicateDeclaration(),
 	];
+};
+
+const SHADOW_RESUME_DIAGNOSTIC_SOURCE = [
+	"type Reading = { value: f32 | null }",
+	"const take = (value: f32): f32 => { return value }",
+	"const use = (reading: Reading, other: Reading) => {",
+	"    if (reading.value != null) {",
+	"        if (true) {",
+	"            const reading = other",
+	"            take(reading.value)",
+	"        }",
+	"        take(reading.value)",
+	"    }",
+	"}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    use({ value: null }, { value: null })",
+	"}",
+	"main()",
+].join("\n");
+
+const checkShadowResumeLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(SHADOW_RESUME_DIAGNOSTIC_SOURCE);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	return expectEqual(
+		"LSP reports only the read inside the shadow block; the one after is narrowed",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic
+				? `${errorDiagnostic.range.start.line + 1}:${errorDiagnostic.range.start.character + 1}`
+				: "none",
+		].join("|"),
+		[1, ERROR_CODE.argumentTypeMismatch, "7:18"].join("|"),
+	);
+};
+
+const CAPTURED_CLOSURE_DIAGNOSTIC_SOURCE = [
+	"type Reading = { value: f32 | null }",
+	"const take = (value: f32): f32 => { return value }",
+	"const reading: Reading = { value: null }",
+	"const clear = () => {",
+	"    reading.value = null",
+	"}",
+	"const use = () => {",
+	"    if (reading.value != null) {",
+	"        clear()",
+	"        take(reading.value)",
+	"    }",
+	"}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    use()",
+	"}",
+	"main()",
+].join("\n");
+
+const checkCapturedClosureLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(
+		CAPTURED_CLOSURE_DIAGNOSTIC_SOURCE,
+	);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	return expectEqual(
+		"LSP reports the member as nullable after a capturing closure call",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic
+				? `${errorDiagnostic.range.start.line + 1}:${errorDiagnostic.range.start.character + 1}`
+				: "none",
+		].join("|"),
+		[1, ERROR_CODE.argumentTypeMismatch, "10:14"].join("|"),
+	);
+};
+
+const CAPTURED_BREAK_LOOP_DIAGNOSTIC_SOURCE = [
+	"type Reading = { value: f32 | null }",
+	"const take = (value: f32): f32 => { return value }",
+	"const reading: Reading = { value: null }",
+	"const clear = () => {",
+	"    reading.value = null",
+	"}",
+	"const use = () => {",
+	"    if (reading.value == null) {",
+	"        return",
+	"    } else {",
+	"        while (true) {",
+	"            clear()",
+	"            break",
+	"        }",
+	"    }",
+	"    take(reading.value)",
+	"}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    use()",
+	"}",
+	"main()",
+].join("\n");
+
+const checkCapturedBreakLoopLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(
+		CAPTURED_BREAK_LOOP_DIAGNOSTIC_SOURCE,
+	);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	return expectEqual(
+		"LSP reports the member as nullable after a captured write before break",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic
+				? `${errorDiagnostic.range.start.line + 1}:${errorDiagnostic.range.start.character + 1}`
+				: "none",
+		].join("|"),
+		[1, ERROR_CODE.argumentTypeMismatch, "16:10"].join("|"),
+	);
+};
+
+const UNRELATED_CALL_DIAGNOSTIC_SOURCE = [
+	"type Reading = { value: f32 | null }",
+	"const take = (value: f32): f32 => { return value }",
+	"const log = (message: string): void => { return }",
+	"const use = (reading: Reading) => {",
+	"    if (reading.value != null) {",
+	'        log("ok")',
+	"        take(reading.value)",
+	"    }",
+	"}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    use({ value: null })",
+	"}",
+	"main()",
+].join("\n");
+
+const checkUnrelatedCallKeepsNarrowingLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(UNRELATED_CALL_DIAGNOSTIC_SOURCE);
+	return expectEqual(
+		"LSP shows no diagnostic for a member narrowed across an unrelated call",
+		countErrorDiagnostics(diagnostics),
+		0,
+	);
+};
+
+const CALLBACK_PARAMETER_DIAGNOSTIC_SOURCE = [
+	"type Reading = { value: f32 | null }",
+	"const take = (value: f32): f32 => { return value }",
+	"const reading: Reading = { value: null }",
+	"const clear = () => {",
+	"    reading.value = null",
+	"}",
+	"const each = (callback: () => void): void => {",
+	"    if (reading.value != null) {",
+	"        callback()",
+	"        take(reading.value)",
+	"    }",
+	"    return",
+	"}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    each(clear)",
+	"}",
+	"main()",
+].join("\n");
+
+const checkCallbackParameterLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(
+		CALLBACK_PARAMETER_DIAGNOSTIC_SOURCE,
+	);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	return expectEqual(
+		"LSP reports the member as nullable after an indirect callback call",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic
+				? `${errorDiagnostic.range.start.line + 1}:${errorDiagnostic.range.start.character + 1}`
+				: "none",
+		].join("|"),
+		[1, ERROR_CODE.argumentTypeMismatch, "10:14"].join("|"),
+	);
+};
+
+const WRAPPER_DIAGNOSTIC_SOURCE = [
+	"type Reading = { value: f32 | null }",
+	"const take = (value: f32): f32 => { return value }",
+	"const reading: Reading = { value: null }",
+	"const clear = () => {",
+	"    reading.value = null",
+	"}",
+	"const wrapper = () => {",
+	"    clear()",
+	"}",
+	"const use = () => {",
+	"    if (reading.value != null) {",
+	"        wrapper()",
+	"        take(reading.value)",
+	"    }",
+	"}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    use()",
+	"}",
+	"main()",
+].join("\n");
+
+const checkWrapperLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(WRAPPER_DIAGNOSTIC_SOURCE);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	return expectEqual(
+		"LSP reports the member as nullable after a wrapper call",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic
+				? `${errorDiagnostic.range.start.line + 1}:${errorDiagnostic.range.start.character + 1}`
+				: "none",
+		].join("|"),
+		[1, ERROR_CODE.argumentTypeMismatch, "13:14"].join("|"),
+	);
+};
+
+const RETURNED_RECEIVER_DIAGNOSTIC_SOURCE = [
+	"type Reading = { value: f32 | null }",
+	"const take = (value: f32): f32 => { return value }",
+	"const reading: Reading = { value: null }",
+	"const getReader = (): Reading => {",
+	"    return reading",
+	"}",
+	"const use = () => {",
+	"    if (reading.value != null) {",
+	"        const alias = getReader()",
+	"        alias.value = null",
+	"        take(reading.value)",
+	"    }",
+	"}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    use()",
+	"}",
+	"main()",
+].join("\n");
+
+const checkReturnedReceiverLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(
+		RETURNED_RECEIVER_DIAGNOSTIC_SOURCE,
+	);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	return expectEqual(
+		"LSP reports the member as nullable after a returned-receiver alias",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic
+				? `${errorDiagnostic.range.start.line + 1}:${errorDiagnostic.range.start.character + 1}`
+				: "none",
+		].join("|"),
+		[1, ERROR_CODE.argumentTypeMismatch, "11:14"].join("|"),
+	);
+};
+
+const NULLABLE_PARAMETER_DIAGNOSTIC_SOURCE = [
+	"type Reading = { value: f32 | null }",
+	"const takeNullable = (value: f32 | null): void => { return }",
+	"const reading: Reading = { value: null }",
+	"const use = () => {",
+	"    if (reading.value != null) {",
+	"        takeNullable(reading.value)",
+	"    }",
+	"}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    use()",
+	"}",
+	"main()",
+].join("\n");
+
+const checkNarrowedMemberNullableParameterLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(
+		NULLABLE_PARAMETER_DIAGNOSTIC_SOURCE,
+	);
+	return expectEqual(
+		"LSP shows no diagnostic for a narrowed member into a nullable parameter",
+		countErrorDiagnostics(diagnostics),
+		0,
+	);
+};
+
+const NESTED_NULLABLE_OBJECT_POSITIVE_SOURCE = [
+	"type Inner = { value: i16 | null }",
+	"type Outer = { inner: Inner | null }",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"    const outer: Outer = { inner: { value: 5 as i16 } }",
+	"}",
+	"main()",
+].join("\n");
+
+const NESTED_NULLABLE_OBJECT_NEGATIVE_SOURCE = [
+	"type Inner = { value: i16 }",
+	"type Outer = { inner: Inner | null }",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	'    const outer: Outer = { inner: { value: "bad" } }',
+	"}",
+	"main()",
+].join("\n");
+
+const checkNestedNullableObjectLiteralLspDiagnostics = () => {
+	const positiveDiagnostics = computeEntryDiagnostics(
+		NESTED_NULLABLE_OBJECT_POSITIVE_SOURCE,
+	);
+	const negativeDiagnostics = computeEntryDiagnostics(
+		NESTED_NULLABLE_OBJECT_NEGATIVE_SOURCE,
+	);
+	const errorDiagnostic = findErrorDiagnostic(negativeDiagnostics);
+	return expectEqual(
+		"LSP accepts a nested literal in a nullable object field and rejects an invalid inner field",
+		[
+			countErrorDiagnostics(positiveDiagnostics),
+			countErrorDiagnostics(negativeDiagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic?.severity,
+			renderFullRange(errorDiagnostic),
+		].join("|"),
+		[
+			0,
+			1,
+			ERROR_CODE.objectFieldTypeMismatch,
+			LSP_SEVERITY.error,
+			"6:37-6:51",
+		].join("|"),
+	);
 };
 
 const reportResults = (results) => {

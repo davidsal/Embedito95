@@ -153,6 +153,8 @@ const resolveVariableDisplayType = (variableDeclaration, context) => {
 			context.resolveCallType,
 			context.hoverWordSize,
 			context.objectTypes,
+			null,
+			context.narrowingRegions,
 		) ??
 		context.wordType;
 	const functionValueType = resolveFunctionValueType(init, context);

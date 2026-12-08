@@ -261,6 +261,7 @@ export const VSCODE_QUICK_SUGGESTIONS_UNIT_CHECKS_GROUP =
 	"vscode-quick-suggestions";
 export const SHARED_CONSTANTS_UNIT_CHECKS_GROUP = "shared-constants";
 export const NUMERIC_CONVERSION_UNIT_CHECKS_GROUP = "numeric-conversion";
+export const NUMERIC_INVARIANTS_UNIT_CHECKS_GROUP = "numeric-invariants";
 export const WORD_SIZE_UNIT_CHECKS_GROUP = "word-size";
 export const CAST_CONTEXT_UNIT_CHECKS_GROUP = "cast-context";
 export const TEMPLATE_LITERAL_UNIT_CHECKS_GROUP = "template-literal";

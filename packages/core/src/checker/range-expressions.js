@@ -9,6 +9,8 @@ import {
 } from "../constants.js";
 import { makeDiagnostic } from "../errors.js";
 import { resolveExpressionType } from "./expressions.js";
+import { getNarrowingKey } from "./narrowing.js";
+import { resolveNarrowedType } from "./narrowing-regions.js";
 import { resolveBinaryOperationType } from "./operators.js";
 import { typeIsKnown } from "./type-resolution.js";
 import {
@@ -35,13 +37,19 @@ const resolveOperandType = (state, operand) => {
 			return type;
 		}
 	}
-	return resolveExpressionType(
+	const type = resolveExpressionType(
 		state.context.resolveVariableNameType,
 		operand,
 		undefined,
 		undefined,
 		state.wordSize,
 		state.objectTypes,
+	);
+	return resolveNarrowedType(
+		type,
+		getNarrowingKey(operand),
+		operand?.loc,
+		state.context.narrowingRegions,
 	);
 };
 
