@@ -58,6 +58,12 @@ const DIAG_MESSAGES = {
 	[ERROR_CODE.invalidCharLiteral]:
 		"Char literal (single quotes) must contain exactly one character, got {count}",
 	[ERROR_CODE.missingInitializer]: "Expected '=' after '{name}'",
+	[ERROR_CODE.nullInitializerTypeAnnotation]:
+		"'{name}' requires a type annotation: `null` does not provide a type. Write `{kind} {name}: T | null = null`.",
+	[ERROR_CODE.voidArgument]:
+		"Cannot pass a 'void' expression as an argument: it does not return a value.",
+	[ERROR_CODE.voidComparison]:
+		"Cannot use a 'void' expression with '{operator}': it does not return a value.",
 	[ERROR_CODE.duplicateDeclaration]:
 		"Cannot redeclare block-scoped variable '{name}'",
 	[ERROR_CODE.undefinedMethod]: "'{name}' is not a method of type '{typeName}'",
@@ -154,6 +160,8 @@ const DIAG_MESSAGES = {
 		"Object literal has field '{field}' that does not exist in type '{type}'.",
 	[ERROR_CODE.objectFieldTypeMismatch]:
 		"Cannot assign '{actual}' to field '{field}' of type '{expected}'.",
+	[ERROR_CODE.objectLiteralRequiresAnnotation]:
+		"An anonymous object used as type '{type}' needs an annotation: write the literal with its declared type, e.g. `const value: {type} = { ... }`.",
 	[ERROR_CODE.objectTypeMismatch]:
 		"Object literal does not match type '{type}': '{detail}'.",
 	[ERROR_CODE.methodOnlyObjectLiteral]:

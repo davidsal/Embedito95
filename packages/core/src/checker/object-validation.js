@@ -1,20 +1,31 @@
 import {
 	AST_NODE,
+	DATA_TYPE,
 	ERROR_CODE,
 	FLOAT_TYPES,
 	OBJECT_TYPE,
+	UNRESOLVED_TYPE,
 } from "../constants.js";
 import { makeDiagnostic } from "../errors.js";
 import { parseArrayType } from "./arrays.js";
+import { findFunctionReferenceSignature } from "./expression-objects.js";
 import { resolveExpressionType } from "./expressions.js";
+import { compareSignatures, describeSignature } from "./function-signature.js";
 import { isNumericLiteralInCxxFloatRange } from "./numeric-conversions.js";
 import { checkInlineFunctionFieldCapture } from "./object-method-validation.js";
-import { isObjectShapeType } from "./object-shapes.js";
+import {
+	decodeFunctionType,
+	encodeFunctionType,
+	isObjectShapeType,
+} from "./object-shapes.js";
 import { isAssignableTo, isValueAssignable } from "./operators.js";
 import {
 	getNonNullableType,
+	INTEGER_TYPES,
+	isArbitraryUnionType,
 	isNullableType,
 	isNullLiteralNode,
+	isNumericType,
 	TYPE_RANGES,
 } from "./types.js";
 
@@ -39,18 +50,337 @@ const isNumericFieldConversion = (actualType, expectedType) => {
 	return isNumeric(actualType) && isNumeric(expectedType);
 };
 
-// A nullable field accepts a non-nullable value assignable to its non-nullable
-// part, mirroring the assignment rule (`T` is assignable to `T | null`). Without
-// this, `{ value: 5 as i16 }` would be rejected for a field typed `i16 | null`.
-// A nullable source of a different type (e.g. `u8 | null` into `i16 | null`) is
-// not accepted here: its nullability would be narrowed away and the generated
-// `nullable<i16>{ ... (u8) }` would not compile. The same-type case
-// (`i16 | null` into `i16 | null`) is already handled by `isAssignableTo`.
-const isAssignableToNullableField = (expectedType, actualType) => {
-	if (!isNullableType(expectedType) || isNullableType(actualType)) {
+// An anonymous object value (`{ value: 5, label: "ok" }` or a variable holding
+// one) infers a structural shape (`object:{value:i8;label:string}`). It is NOT
+// convertible to a declared nominal type: the two C++ structs are distinct and
+// rebuilding one from the other would allocate (or re-evaluate the source)
+// behind the user's back. The value must be annotated at its declaration
+// instead, so the literal is built directly as the target struct.
+const isNominalObjectType = (type, objectTypes) => {
+	return Boolean(type) && Boolean(objectTypes?.[type]?.fields);
+};
+
+const TYPE_CATEGORY = {
+	shape: "shape",
+	array: "array",
+	function: "function",
+	nullable: "nullable",
+	numeric: "numeric",
+	boolean: "boolean",
+	// `char` and `string` are distinct storage types (a `char` holds one
+	// character, a `string` owns a buffer), so they get their own categories:
+	// sharing a coarse `character` category would accept a `string` in a `char`
+	// field and emit C++ that does not compile.
+	char: "char",
+	string: "string",
+	object: "object",
+	enum: "enum",
+};
+
+// A coarse classification of a type string. Only used by the shared
+// assignability rule to tell a *known* incompatible pair (numeric vs boolean,
+// array vs numeric, shape vs nominal…) apart from a pair the checker does not
+// model; the unknown case stays assignable so no false positive is invented.
+const classifyType = (type, objectTypes, enumTypes = null) => {
+	if (!type || type === UNRESOLVED_TYPE) {
+		return null;
+	}
+	if (isObjectShapeType(type)) {
+		return TYPE_CATEGORY.shape;
+	}
+	if (parseArrayType(type)) {
+		return TYPE_CATEGORY.array;
+	}
+	if (decodeFunctionType(type)) {
+		return TYPE_CATEGORY.function;
+	}
+	if (isNullableType(type)) {
+		return TYPE_CATEGORY.nullable;
+	}
+	if (INTEGER_TYPES.has(type) || FLOAT_TYPES.has(type)) {
+		return TYPE_CATEGORY.numeric;
+	}
+	if (type === DATA_TYPE.boolean) {
+		return TYPE_CATEGORY.boolean;
+	}
+	if (type === DATA_TYPE.char) {
+		return TYPE_CATEGORY.char;
+	}
+	if (type === DATA_TYPE.string) {
+		return TYPE_CATEGORY.string;
+	}
+	if (objectTypes?.[type]?.fields) {
+		return TYPE_CATEGORY.object;
+	}
+	if (enumTypes?.has(type)) {
+		return TYPE_CATEGORY.enum;
+	}
+	return null;
+};
+
+// A decoded function type (`{ returnType, parameterTypes }`) converted to the
+// `{ params, returnType }` shape `compareSignatures` expects. Parameter names
+// are irrelevant for compatibility: only the types participate.
+const decodeComparisonSignature = (type) => {
+	const decoded = decodeFunctionType(type);
+	if (!decoded) {
+		return null;
+	}
+	return {
+		params: (decoded.parameterTypes ?? []).map((parameterType) => {
+			return { type: parameterType };
+		}),
+		returnType: decoded.returnType ?? DATA_TYPE.void,
+	};
+};
+
+// The single assignability rule shared by every destination: declarations,
+// object fields, array elements, member/index assignments and arguments. It is
+// intentionally conservative — an unknown type pair stays assignable — so the
+// dedicated passes (ranges, functions, callbacks) keep owning their cases.
+export const isTypeAssignableTo = (
+	expectedType,
+	actualType,
+	objectTypes = null,
+	enumTypes = null,
+) => {
+	if (!expectedType || !actualType || actualType === UNRESOLVED_TYPE) {
+		return true;
+	}
+	if (isArbitraryUnionType(expectedType)) {
+		return true;
+	}
+	if (expectedType === actualType) {
+		return true;
+	}
+	// A nullable source cannot be stored in a non-nullable destination without
+	// narrowing it first; the same-type and nullable-destination cases were
+	// already accepted above.
+	if (isNullableType(actualType) && !isNullableType(expectedType)) {
 		return false;
 	}
-	return isAssignableTo(getNonNullableType(expectedType), actualType);
+	const expectedNonNull = getNonNullableType(expectedType);
+	const actualNonNull = getNonNullableType(actualType);
+	const expectedArray = parseArrayType(expectedNonNull);
+	const actualArray = parseArrayType(actualNonNull);
+	if (expectedArray || actualArray) {
+		if (!expectedArray || !actualArray) {
+			return false;
+		}
+		// Arrays are invariant: `Array<T>` and `Array<U>` are distinct C++
+		// templates with no implicit conversion. Two different numeric element
+		// types (`i8[]` into `i16[]`) must therefore be rejected instead of
+		// emitting a covariant `Array<i16> wide = narrow;` that does not compile.
+		// Any other differing pair still falls back to the element rule so
+		// equivalent aliases and unknown types are not turned into false
+		// positives.
+		if (
+			isNumericType(expectedArray.elementType) &&
+			isNumericType(actualArray.elementType)
+		) {
+			return expectedArray.elementType === actualArray.elementType;
+		}
+		return isTypeAssignableTo(
+			expectedArray.elementType,
+			actualArray.elementType,
+			objectTypes,
+			enumTypes,
+		);
+	}
+	// A function destination (a method slot or a callback field) can only store a
+	// function value. A value that is known to be non-function (numeric, boolean,
+	// char, string, array, object or anonymous shape) is rejected; an unknown
+	// type or a nullable stays accepted so callbacks, imports and ternary
+	// expressions of functions are not flagged. When the value is itself typed as
+	// a function, its real signature must match the slot exactly: storing a
+	// function pointer of another signature would emit C++ that does not compile
+	// (`i16 (*run)(i16)` fed by an `i16 run(u8)`).
+	if (decodeFunctionType(getNonNullableType(expectedType))) {
+		const expectedSignature = decodeComparisonSignature(
+			getNonNullableType(expectedType),
+		);
+		const actualSignature = decodeComparisonSignature(actualNonNull);
+		if (expectedSignature && actualSignature) {
+			return compareSignatures(expectedSignature, actualSignature) === null;
+		}
+		const actualCategory = classifyType(actualNonNull, objectTypes, enumTypes);
+		return !actualCategory || actualCategory === TYPE_CATEGORY.function;
+	}
+	// A nullable destination stores a non-nullable value only when it fits the
+	// non-nullable part exactly; numeric narrowing is allowed for plain numeric
+	// fields but not through a `T | null` field, mirroring the field rule.
+	if (isNullableType(expectedType)) {
+		return isAssignableTo(expectedNonNull, actualType);
+	}
+	if (isAssignableTo(expectedType, actualType)) {
+		return true;
+	}
+	if (isNumericFieldConversion(actualType, expectedType)) {
+		return true;
+	}
+	// Two distinct nominal structs are never interchangeable: rebuilding one
+	// from the other would allocate or re-evaluate the source.
+	if (
+		isNominalObjectType(expectedNonNull, objectTypes) &&
+		isNominalObjectType(actualNonNull, objectTypes)
+	) {
+		return false;
+	}
+	const expectedCategory = classifyType(
+		expectedNonNull,
+		objectTypes,
+		enumTypes,
+	);
+	const actualCategory = classifyType(actualNonNull, objectTypes, enumTypes);
+	if (
+		expectedCategory &&
+		actualCategory &&
+		expectedCategory !== actualCategory
+	) {
+		return false;
+	}
+	return true;
+};
+
+// Walks arrays down to the leaf so a shape value (directly or inside an array)
+// aimed at a nominal destination can point at the nominal type the user must
+// annotate instead of emitting `Array<Object<Anonymous>>`.
+const findShapeAnnotationTarget = (expectedType, actualType, objectTypes) => {
+	const expectedNonNull = getNonNullableType(expectedType);
+	const actualNonNull = actualType ? getNonNullableType(actualType) : null;
+	const expectedArray = parseArrayType(expectedNonNull);
+	const actualArray = actualNonNull ? parseArrayType(actualNonNull) : null;
+	if (expectedArray && actualArray) {
+		return findShapeAnnotationTarget(
+			expectedArray.elementType,
+			actualArray.elementType,
+			objectTypes,
+		);
+	}
+	if (
+		isObjectShapeType(actualNonNull) &&
+		isNominalObjectType(expectedNonNull, objectTypes)
+	) {
+		return expectedNonNull;
+	}
+	return null;
+};
+
+const buildAssignabilityDiagnostic = ({
+	mismatchCode,
+	name,
+	expectedType,
+	actual,
+	location,
+}) => {
+	const params =
+		mismatchCode === ERROR_CODE.objectFieldTypeMismatch
+			? { actual, field: name, expected: expectedType }
+			: { name: name ?? "?", type: expectedType, rhsType: actual };
+	return makeDiagnostic({ code: mismatchCode, params, location });
+};
+
+// Shared entry point for the non-literal values of any destination. Object and
+// array literals are left to their contextual-typing callers; everything else
+// (identifiers, member reads, calls, null, shapes, function references…)
+// resolves to a type and goes through `isTypeAssignableTo`.
+export const collectAssignabilityErrors = ({
+	valueNode,
+	expectedType,
+	name,
+	objectTypes,
+	resolveNameType,
+	wordSize,
+	resolveCallType = null,
+	mismatchCode = ERROR_CODE.assignmentTypeMismatch,
+	location = null,
+	isFunctionValue = false,
+	allowNullObjectDefaults = false,
+}) => {
+	const errors = [];
+	if (!valueNode || !expectedType) {
+		return errors;
+	}
+	const diagnosticLocation = location ?? valueNode.loc;
+	if (isNullLiteralNode(valueNode)) {
+		if (
+			isNullableType(expectedType) ||
+			(allowNullObjectDefaults && isObjectFieldType(expectedType, objectTypes))
+		) {
+			return errors;
+		}
+		errors.push(
+			buildAssignabilityDiagnostic({
+				mismatchCode,
+				name,
+				expectedType,
+				actual: "null",
+				location: diagnosticLocation,
+			}),
+		);
+		return errors;
+	}
+	if (
+		valueNode.type === AST_NODE.objectLiteral ||
+		valueNode.type === AST_NODE.arrayLiteral
+	) {
+		return errors;
+	}
+	const expectedNonNull = getNonNullableType(expectedType);
+	if (isFunctionValue && !decodeFunctionType(expectedNonNull)) {
+		errors.push(
+			buildAssignabilityDiagnostic({
+				mismatchCode,
+				name,
+				expectedType,
+				actual: "function",
+				location: diagnosticLocation,
+			}),
+		);
+		return errors;
+	}
+	const actualType = resolveExpressionType(
+		resolveNameType,
+		valueNode,
+		null,
+		resolveCallType ?? undefined,
+		wordSize,
+		objectTypes,
+		null,
+		null,
+		null,
+		false,
+	);
+	if (!actualType || actualType === UNRESOLVED_TYPE) {
+		return errors;
+	}
+	const annotationTarget = findShapeAnnotationTarget(
+		expectedType,
+		actualType,
+		objectTypes,
+	);
+	if (annotationTarget) {
+		errors.push(
+			makeDiagnostic({
+				code: ERROR_CODE.objectLiteralRequiresAnnotation,
+				params: { type: annotationTarget },
+				location: diagnosticLocation,
+			}),
+		);
+		return errors;
+	}
+	if (!isTypeAssignableTo(expectedType, actualType, objectTypes)) {
+		errors.push(
+			buildAssignabilityDiagnostic({
+				mismatchCode,
+				name,
+				expectedType,
+				actual: actualType,
+				location: diagnosticLocation,
+			}),
+		);
+	}
+	return errors;
 };
 
 const isEnumMemberOf = (node, expectedType) => {
@@ -71,6 +401,22 @@ const isEnumMemberValue = (node, expectedType) => {
 		isEnumMemberOf(node.consequent, expectedType) &&
 		isEnumMemberOf(node.alternate, expectedType)
 	);
+};
+
+// A qualified enum member (`Mode.on`) resolves to an enum type only when the
+// checker knows the base name is an enum; the generic expression resolver has no
+// enum table. Used by destinations that need the real enum category (a method
+// slot cannot store an enum).
+const resolveEnumMemberReferenceType = (node, enumTypes) => {
+	if (
+		enumTypes &&
+		node?.type === AST_NODE.memberExpression &&
+		node.object?.type === AST_NODE.identifier &&
+		enumTypes.has(node.object.name)
+	) {
+		return node.object.name;
+	}
+	return null;
 };
 
 // Keys that never hold a child expression: the location range and a node's
@@ -156,7 +502,7 @@ const elementLiteralValue = (element) => {
 // literal element must fit it (e.g. `-1` cannot go into a `u8[]`). Nested
 // literals recurse into the nested element type; object elements are validated
 // against the declared object type.
-const validateArrayLiteralElements = (
+export const validateArrayLiteralElements = (
 	arrayNode,
 	elementType,
 	objectTypes,
@@ -166,6 +512,10 @@ const validateArrayLiteralElements = (
 	errors,
 	name,
 	allowNullObjectDefaults,
+	resolveCallType = null,
+	enumTypes = null,
+	ast = null,
+	resolveImportedFunction = null,
 ) => {
 	const nestedArray = parseArrayType(elementType);
 	const elementRange = TYPE_RANGES[elementType];
@@ -183,8 +533,31 @@ const validateArrayLiteralElements = (
 					errors,
 					name,
 					allowNullObjectDefaults,
+					resolveCallType,
+					enumTypes,
+					ast,
+					resolveImportedFunction,
 				);
+				continue;
 			}
+			// A non-array value in a nested array destination is validated like
+			// any assignment against the element type. This covers a shape
+			// variable holding an anonymous array (`Reading[][] = [shapes]`),
+			// which must be rejected instead of emitting an anonymous struct.
+			errors.push(
+				...collectAssignabilityErrors({
+					valueNode: element,
+					expectedType: elementType,
+					name,
+					objectTypes,
+					resolveNameType,
+					wordSize,
+					resolveCallType,
+					mismatchCode: ERROR_CODE.assignmentTypeMismatch,
+					location: element?.loc,
+					allowNullObjectDefaults,
+				}),
+			);
 			continue;
 		}
 
@@ -201,6 +574,10 @@ const validateArrayLiteralElements = (
 					wordSize,
 					localNames,
 					allowNullObjectDefaults,
+					resolveCallType,
+					enumTypes,
+					ast,
+					resolveImportedFunction,
 				),
 			);
 			continue;
@@ -208,31 +585,237 @@ const validateArrayLiteralElements = (
 
 		if (FLOAT_TYPES.has(elementType)) {
 			errors.push(...collectFloatRangeErrors(elementType, element));
-			continue;
 		}
 
 		const literalValue = elementLiteralValue(element);
 
-		if (
-			literalValue !== null &&
-			elementRange &&
-			!isValueAssignable(literalValue, elementType)
-		) {
-			errors.push(
-				makeDiagnostic({
-					code: ERROR_CODE.valueOutOfRange,
-					params: {
-						name: name ?? elementType,
-						value: literalValue,
-						type: elementType,
-						min: elementRange.min,
-						max: elementRange.max,
-					},
-					location: element.loc,
-				}),
-			);
+		// A literal (including a negated one) with a dedicated numeric range
+		// keeps that precise `valueOutOfRange` diagnostic. A literal aimed at a
+		// type without a numeric range (`char`, `string`, `bool`, floats) has
+		// nothing to range-check, so it falls through to the shared assignability
+		// rule below. That is what rejects `const chars: char[] = ["x"]` /
+		// `[65]` (the same values a plain `char` declaration rejects) instead of
+		// emitting `Array<char>{ "x" }`.
+		if (!isNullLiteralNode(element) && literalValue !== null && elementRange) {
+			if (!isValueAssignable(literalValue, elementType)) {
+				errors.push(
+					makeDiagnostic({
+						code: ERROR_CODE.valueOutOfRange,
+						params: {
+							name: name ?? elementType,
+							value: literalValue,
+							type: elementType,
+							min: elementRange.min,
+							max: elementRange.max,
+						},
+						location: element.loc,
+					}),
+				);
+			}
+			continue;
 		}
+
+		// A `null` element is accepted only when the element type itself is
+		// nullable (`T | null`). An element of a plain nominal type (`Reading[]`)
+		// is non-nullable storage, so `[null]` is rejected instead of emitting a
+		// zero-initialized struct. The same rule covers non-literal elements
+		// (a nullable member read, a shape variable, a wrong primitive).
+		errors.push(
+			...collectAssignabilityErrors({
+				valueNode: element,
+				expectedType: elementType,
+				name,
+				objectTypes,
+				resolveNameType,
+				wordSize,
+				resolveCallType,
+				mismatchCode: ERROR_CODE.assignmentTypeMismatch,
+				location: element?.loc,
+				isFunctionValue: element?.type === AST_NODE.functionExpression,
+				allowNullObjectDefaults,
+			}),
+		);
 	}
+};
+
+// Compares an actual function signature against a method slot and reports the
+// `objectFieldTypeMismatch` when they differ. An unannotated return is inferred
+// by the return pass, so it is not assumed `void` here (that would flag a valid
+// slot); a declared return type is compared exactly.
+const collectSignatureMismatchErrors = (
+	property,
+	expectedSignature,
+	actualSignature,
+	location,
+) => {
+	const comparableSignature = actualSignature.returnType
+		? actualSignature
+		: { ...actualSignature, returnType: expectedSignature.returnType };
+	if (compareSignatures(expectedSignature, comparableSignature) === null) {
+		return [];
+	}
+	return [
+		makeDiagnostic({
+			code: ERROR_CODE.objectFieldTypeMismatch,
+			params: {
+				actual: describeSignature(actualSignature),
+				field: property.key,
+				expected: describeSignature(expectedSignature),
+			},
+			location,
+		}),
+	];
+};
+
+// An inline method is a captureless function, so its declared signature is the
+// one that fills the slot. Parameters are always compared.
+const collectInlineMethodSignatureErrors = (property, expectedSignature) => {
+	const functionExpression = property.value;
+	const actualSignature = {
+		params: (functionExpression.params ?? []).map((parameter) => {
+			return {
+				name: parameter.name,
+				type: parameter.typeAnnotation?.type ?? null,
+			};
+		}),
+		returnType: functionExpression.returnType?.name ?? null,
+	};
+	return collectSignatureMismatchErrors(
+		property,
+		expectedSignature,
+		actualSignature,
+		functionExpression.loc ?? property.loc,
+	);
+};
+
+// A method slot may also be filled by a reference to a named function instead of
+// an inline body. The referenced declaration (a local arrow, a `const` alias or
+// an imported library function) carries the real signature, so it must be
+// compared against the slot exactly like an inline body. Without this, the value
+// type stays unresolved (the variable resolver drops function types) and the
+// assignment is accepted, emitting a C++ function pointer the compiler rejects.
+const collectReferenceMethodSignatureErrors = ({
+	property,
+	resolveNameType,
+	wordSize,
+	objectTypes,
+	resolveCallType,
+	resolveImportedFunction,
+	expectedSignature,
+	ast,
+}) => {
+	const valueNode = property.value;
+	if (!ast || valueNode?.type !== AST_NODE.identifier) {
+		return null;
+	}
+	const referencedSignature = findFunctionReferenceSignature(
+		ast,
+		valueNode.name,
+		resolveNameType,
+		resolveCallType ?? null,
+		wordSize,
+		objectTypes,
+		resolveImportedFunction ?? null,
+		valueNode.loc,
+	);
+	if (!referencedSignature) {
+		return null;
+	}
+	return collectSignatureMismatchErrors(
+		property,
+		expectedSignature,
+		referencedSignature,
+		valueNode.loc ?? property.loc,
+	);
+};
+
+// A declared method (`run: () => void`) is stored as a function pointer, never
+// as a nullable or data slot. `null` or any non-function value would emit a
+// zero-initialized function pointer that the codegen later calls (`action->run()`),
+// so it is rejected as a field type mismatch. An inline function expression is
+// compared against the slot signature here (its own pass), and a named function
+// reference resolves the referenced signature for the same comparison. Every
+// other value is judged by the single assignability predicate
+// (`isTypeAssignableTo`), which also compares signatures when the value is itself
+// typed as a function.
+const collectMethodValueErrors = ({
+	property,
+	method,
+	resolveNameType,
+	wordSize,
+	objectTypes,
+	resolveCallType,
+	enumTypes = null,
+	ast = null,
+	resolveImportedFunction = null,
+}) => {
+	const valueNode = property.value;
+	if (!valueNode) {
+		return [];
+	}
+	const expectedSignature = {
+		params: method.params ?? [],
+		returnType: method.returnType ?? DATA_TYPE.void,
+	};
+	if (valueNode.type === AST_NODE.functionExpression) {
+		return collectInlineMethodSignatureErrors(property, expectedSignature);
+	}
+	const referenceErrors = collectReferenceMethodSignatureErrors({
+		property,
+		resolveNameType,
+		wordSize,
+		objectTypes,
+		resolveCallType,
+		resolveImportedFunction,
+		expectedSignature,
+		ast,
+	});
+	if (referenceErrors) {
+		return referenceErrors;
+	}
+	const enumMemberType = resolveEnumMemberReferenceType(valueNode, enumTypes);
+	const actualType = isNullLiteralNode(valueNode)
+		? null
+		: (enumMemberType ??
+			resolveExpressionType(
+				resolveNameType,
+				valueNode,
+				null,
+				resolveCallType ?? undefined,
+				wordSize,
+				objectTypes,
+				null,
+				null,
+				null,
+				false,
+			));
+	if (
+		!isNullLiteralNode(valueNode) &&
+		isTypeAssignableTo(
+			encodeFunctionType(expectedSignature),
+			actualType,
+			objectTypes,
+			enumTypes,
+		)
+	) {
+		return [];
+	}
+	const actual = isNullLiteralNode(valueNode)
+		? "null"
+		: actualType && actualType !== UNRESOLVED_TYPE
+			? actualType
+			: "value";
+	return [
+		makeDiagnostic({
+			code: ERROR_CODE.objectFieldTypeMismatch,
+			params: {
+				actual,
+				field: property.key,
+				expected: describeSignature(expectedSignature),
+			},
+			location: valueNode.loc ?? property.loc,
+		}),
+	];
 };
 
 export const validateObjectAssignment = (
@@ -243,6 +826,10 @@ export const validateObjectAssignment = (
 	wordSize,
 	localNames = null,
 	allowNullObjectDefaults = false,
+	resolveCallType = null,
+	enumTypes = null,
+	ast = null,
+	resolveImportedFunction = null,
 ) => {
 	const declaredFields = objectTypes?.[targetType]?.fields ?? {};
 	const declaredMethods = objectTypes?.[targetType]?.methods ?? {};
@@ -283,6 +870,19 @@ export const validateObjectAssignment = (
 
 		if (!declaredField) {
 			if (declaredMethods[property.key]) {
+				errors.push(
+					...collectMethodValueErrors({
+						property,
+						method: declaredMethods[property.key],
+						resolveNameType,
+						wordSize,
+						objectTypes,
+						resolveCallType,
+						enumTypes,
+						ast,
+						resolveImportedFunction,
+					}),
+				);
 				continue;
 			}
 			errors.push(
@@ -330,6 +930,32 @@ export const validateObjectAssignment = (
 			continue;
 		}
 
+		// A function expression is a callable value, never a data value: storing
+		// it in a non-function field would emit C++ that does not compile. The
+		// signature of a legitimate function-typed field is owned by the
+		// dedicated function/field pass. The shared assignability helper owns the
+		// rule so fields and array elements reject the same value the same way.
+		if (
+			property.value?.type === AST_NODE.functionExpression &&
+			!decodeFunctionType(nonNullableExpectedType)
+		) {
+			errors.push(
+				...collectAssignabilityErrors({
+					valueNode: property.value,
+					expectedType,
+					name: property.key,
+					objectTypes,
+					resolveNameType,
+					wordSize,
+					resolveCallType,
+					mismatchCode: ERROR_CODE.objectFieldTypeMismatch,
+					location: property.value.loc ?? property.loc,
+					isFunctionValue: true,
+				}),
+			);
+			continue;
+		}
+
 		// An array literal is contextually typed by the field: its elements are
 		// built into the declared element type, so the literal's own inferred
 		// element type (e.g. i8 from small integer literals) must not be compared
@@ -348,6 +974,10 @@ export const validateObjectAssignment = (
 				errors,
 				property.key,
 				allowNullObjectDefaults,
+				resolveCallType,
+				enumTypes,
+				ast,
+				resolveImportedFunction,
 			);
 			continue;
 		}
@@ -369,6 +999,10 @@ export const validateObjectAssignment = (
 					wordSize,
 					localNames,
 					allowNullObjectDefaults,
+					resolveCallType,
+					enumTypes,
+					ast,
+					resolveImportedFunction,
 				),
 				...checkInlineFunctionFieldCapture(
 					property.value,
@@ -384,9 +1018,9 @@ export const validateObjectAssignment = (
 			resolveNameType,
 			property.value,
 			null,
-			undefined,
+			resolveCallType ?? undefined,
 			wordSize,
-			undefined,
+			objectTypes,
 			null,
 			null,
 			null,
@@ -400,6 +1034,23 @@ export const validateObjectAssignment = (
 			continue;
 		}
 
+		// A shape value (an unannotated literal or the variable/member holding
+		// it) is not rebuilt into a nominal type: the user must annotate the
+		// literal at its declaration so codegen emits the target struct directly.
+		if (
+			isObjectShapeType(actualType) &&
+			isNominalObjectType(nonNullableExpectedType, objectTypes)
+		) {
+			errors.push(
+				makeDiagnostic({
+					code: ERROR_CODE.objectLiteralRequiresAnnotation,
+					params: { type: nonNullableExpectedType },
+					location: property.value?.loc ?? property.loc,
+				}),
+			);
+			continue;
+		}
+
 		const literalValue =
 			property.value?.type === AST_NODE.literal ? property.value.value : null;
 		// A literal is checked against the field's non-nullable part: `{ value: 5 }`
@@ -410,14 +1061,17 @@ export const validateObjectAssignment = (
 			(typeof literalValue === "number" || typeof literalValue === "boolean") &&
 			isValueAssignable(literalValue, nonNullableExpectedType);
 
+		// `UNRESOLVED_TYPE` is a sentinel (its literal value is "Pin"): an
+		// unresolved member read is not a real type, so comparing it against
+		// the nominal field type would report a bogus `Pin` mismatch. Treat it
+		// like an unknown type and skip the comparison.
 		if (
 			actualType &&
+			actualType !== UNRESOLVED_TYPE &&
 			expectedType &&
 			actualType !== expectedType &&
 			!valueAssignable &&
-			!isAssignableTo(expectedType, actualType) &&
-			!isAssignableToNullableField(expectedType, actualType) &&
-			!isNumericFieldConversion(actualType, expectedType)
+			!isTypeAssignableTo(expectedType, actualType, objectTypes)
 		) {
 			errors.push(
 				makeDiagnostic({

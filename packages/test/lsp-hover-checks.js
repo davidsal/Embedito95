@@ -1203,6 +1203,143 @@ const checkFloatMemberAssignmentTruncationHover = async () => {
 	];
 };
 
+const RETURN_INFERENCE_HOVER_SOURCE = [
+	"type Reading = { value: i16 | null }",
+	"type Sample = { celsius: f32 | null, wide: f64 | null }",
+	"const fallbackValue = (reading: Reading) => { return reading.value ?? -1 }",
+	"const describe = (reading: Reading) => {",
+	"    if (reading.value == null) {",
+	"        return -1",
+	"    }",
+	"    return reading.value + 10",
+	"}",
+	"const celsiusValue = (sample: Sample) => {",
+	"    if (sample.celsius == null) {",
+	"        return 0.0",
+	"    }",
+	"    return sample.celsius",
+	"}",
+	"const wideValue = (sample: Sample) => {",
+	"    if (sample.wide == null) {",
+	"        return 0.0",
+	"    }",
+	"    return sample.wide",
+	"}",
+].join("\n");
+
+const hoverReturnInferenceAt = async (marker) => {
+	return hoverInDocument(
+		DOCUMENT_URI,
+		RETURN_INFERENCE_HOVER_SOURCE,
+		findPosition(RETURN_INFERENCE_HOVER_SOURCE, marker, "const ".length),
+	);
+};
+
+const checkReturnInferenceHover = async () => {
+	const nullishHover = await hoverReturnInferenceAt("const fallbackValue");
+	const widenedHover = await hoverReturnInferenceAt("const describe");
+	const floatHover = await hoverReturnInferenceAt("const celsiusValue");
+	const wideHover = await hoverReturnInferenceAt("const wideValue");
+	return [
+		expectEqual(
+			"LSP hover infers the `??` return type from the member and fallback",
+			nullishHover,
+			"```e95\nconst fallbackValue: (reading: Reading) => i16\n```",
+		),
+		expectEqual(
+			"LSP hover widens the literal branch to the member return type",
+			widenedHover,
+			"```e95\nconst describe: (reading: Reading) => i16\n```",
+		),
+		expectEqual(
+			"LSP hover resolves a narrowed f32 member return type",
+			floatHover,
+			"```e95\nconst celsiusValue: (sample: Sample) => f32\n```",
+		),
+		expectEqual(
+			"LSP hover resolves a narrowed f64 member return type",
+			wideHover,
+			"```e95\nconst wideValue: (sample: Sample) => f64\n```",
+		),
+	];
+};
+
+const RETURN_INFERENCE_LOCAL_HOVER_SOURCE = [
+	"type Reading = { value: i16 | null }",
+	"type Packet = { sample: Reading }",
+	"const nullish = (reading: Reading) => {",
+	"    const merged = reading.value ?? -1",
+	"    return merged",
+	"}",
+	"const widen = (a: i16) => {",
+	"    const picked = a > 0 ? -1 : a",
+	"    return picked",
+	"}",
+	"const build = () => {",
+	'    const reading = { value: 5, label: "ok" }',
+	"    const packet: Packet = { sample: reading }",
+	"    return packet",
+	"}",
+].join("\n");
+
+const hoverReturnInferenceLocalAt = async (marker, offset) => {
+	return hoverInDocument(
+		DOCUMENT_URI,
+		RETURN_INFERENCE_LOCAL_HOVER_SOURCE,
+		findPosition(RETURN_INFERENCE_LOCAL_HOVER_SOURCE, marker, offset),
+	);
+};
+
+const checkReturnInferenceLocalHover = async () => {
+	const mergedHover = await hoverReturnInferenceLocalAt(
+		"const merged",
+		"const ".length,
+	);
+	const pickedHover = await hoverReturnInferenceLocalAt(
+		"const picked",
+		"const ".length,
+	);
+	const packetHover = await hoverReturnInferenceLocalAt(
+		"const packet",
+		"const ".length,
+	);
+	const nullishSignatureHover = await hoverReturnInferenceLocalAt(
+		"const nullish",
+		"const ".length,
+	);
+	const widenSignatureHover = await hoverReturnInferenceLocalAt(
+		"const widen",
+		"const ".length,
+	);
+	return [
+		expectEqual(
+			"LSP hover of a local bound to `??` shows the merged i16 type",
+			mergedHover,
+			"```e95\nconst merged: i16\n```",
+		),
+		expectEqual(
+			"LSP hover of a local bound to a ternary union shows the widened i16 type",
+			pickedHover,
+			"```e95\nconst picked: i16\n```",
+		),
+		expectEqual(
+			"LSP hover of a structural object literal shows the declared target type",
+			packetHover,
+			"```e95\nconst packet: Packet\n```",
+		),
+		expectEqual(
+			"LSP hover of the `??` function signature shows the inferred i16 return",
+			nullishSignatureHover,
+			"```e95\nconst nullish: (reading: Reading) => i16\n```",
+		),
+		expectEqual(
+			"LSP hover of the union function signature shows the widened i16 return",
+			widenSignatureHover,
+			"```e95\nconst widen: (a: i16) => i16\n```",
+		),
+	];
+};
+
 const checkDeclarationTruncationHover = async () => {
 	const hover = await hoverTruncationAt(
 		DECLARATION_TRUNCATION_SOURCE,
@@ -2440,6 +2577,8 @@ export const runLspHoverChecks = async () => {
 		...(await checkFloatArgumentTruncationHover()),
 		...(await checkFloatMemberAssignmentTruncationHover()),
 		await checkDeclarationTruncationHover(),
+		...(await checkReturnInferenceHover()),
+		...(await checkReturnInferenceLocalHover()),
 		...(await checkCastLossReasonHover()),
 		...(await checkMathWidthArgumentHover()),
 		...(await checkParameterCastHover()),

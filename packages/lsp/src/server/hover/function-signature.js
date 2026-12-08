@@ -43,6 +43,7 @@ export const getFunctionSignature = (
 	wordSize,
 	syntaxTree,
 	objectTypes,
+	narrowingRegions = null,
 ) => {
 	if (!functionExpression) {
 		return null;
@@ -57,6 +58,8 @@ export const getFunctionSignature = (
 		wordSize,
 		syntaxTree,
 		objectTypes,
+		null,
+		narrowingRegions,
 	).type;
 	const declaredReturnType = functionExpression.returnType
 		? functionExpression.returnType.name

@@ -10,6 +10,7 @@ const WORD_SIZE = 16;
 const ARGUMENT_TYPE_MISMATCH = "error.argumentTypeMismatch";
 const INCOMPATIBLE_RETURN_TYPES = "error.incompatibleReturnTypes";
 const RETURN_TYPE_MISMATCH = "error.returnTypeMismatch";
+const ASSIGNMENT_TYPE_MISMATCH = "error.assignmentTypeMismatch";
 const NON_NUMERIC_OPERAND = "error.nonNumericOperand";
 const THIS_NOT_SUPPORTED = "error.thisNotSupported";
 
@@ -3205,8 +3206,142 @@ const checkCapturedWriteBeforeBreakEndsMemberNarrowing = () => {
 	];
 };
 
+// A narrowed member read embedded in a composite RHS keeps its non-null type:
+// `reading.value = reading.value + (1)` assigns `i16`, never `i16 | null`.
+const MEMBER_ASSIGNMENT_DECLARATIONS = ["type Reading = { value: i16 | null }"];
+
+const analyzeMemberAssignment = (declarations, parameters, bodyLines) => {
+	const source = buildUseProgram(declarations, parameters, bodyLines);
+	const { errors } = analyze(source);
+	return {
+		mismatches: countByCode(errors, ASSIGNMENT_TYPE_MISMATCH),
+	};
+};
+
+const checkNarrowedMemberBinaryAssignmentAccepted = () => {
+	const { mismatches } = analyzeMemberAssignment(
+		MEMBER_ASSIGNMENT_DECLARATIONS,
+		"reading: Reading",
+		[
+			"    if (reading.value != null) {",
+			"        reading.value = reading.value + (1)",
+			"    }",
+		],
+	);
+	return expectEqual(
+		"assigning a narrowed member expression to the member is accepted",
+		mismatches,
+		0,
+	);
+};
+
+const checkNarrowedMemberCompoundAssignmentAccepted = () => {
+	const source = buildUseProgram(
+		MEMBER_ASSIGNMENT_DECLARATIONS,
+		"reading: Reading",
+		["    if (reading.value != null) {", "        reading.value += 1", "    }"],
+	);
+	const { ast, errors } = analyze(source);
+	const main = generateProgram(source, ast);
+	return [
+		expectEqual(
+			"a compound assignment to a narrowed member is accepted",
+			countByCode(errors, ASSIGNMENT_TYPE_MISMATCH),
+			0,
+		),
+		expectEqual(
+			"codegen unwraps the nullable payload on the compound assignment",
+			main.includes("reading->value.value += 1;"),
+			true,
+		),
+		expectEqual(
+			"codegen never writes through the bare nullable on the compound assignment",
+			main.includes("reading->value += 1;"),
+			false,
+		),
+	];
+};
+
+const checkNarrowedNestedMemberBinaryAssignmentAccepted = () => {
+	const { mismatches } = analyzeMemberAssignment(
+		["type Leaf = { b: i16 | null }", "type Middle = { a: Leaf }"],
+		"obj: Middle",
+		["    if (obj.a.b != null) {", "        obj.a.b = obj.a.b + 1", "    }"],
+	);
+	return expectEqual(
+		"a narrowed nested member expression assigned to itself is accepted",
+		mismatches,
+		0,
+	);
+};
+
+const checkNarrowedIndexedMemberBinaryAssignmentAccepted = () => {
+	const { mismatches } = analyzeMemberAssignment(
+		["type Buffer = { data: i16[] | null }"],
+		"buffer: Buffer",
+		[
+			"    if (buffer.data != null) {",
+			"        buffer.data[0] = buffer.data[0] + 1",
+			"    }",
+		],
+	);
+	return expectEqual(
+		"a narrowed array member index assigned from itself is accepted",
+		mismatches,
+		0,
+	);
+};
+
+const checkNonNullableParameterMemberAssignmentAccepted = () => {
+	const { mismatches } = analyzeMemberAssignment(
+		MEMBER_ASSIGNMENT_DECLARATIONS,
+		"reading: Reading, value: i16",
+		["    reading.value = value"],
+	);
+	return expectEqual(
+		"a member assignment from a non-nullable parameter is accepted",
+		mismatches,
+		0,
+	);
+};
+
+const checkUnnarrowedMemberBinaryAssignmentStillRejected = () => {
+	const { mismatches } = analyzeMemberAssignment(
+		MEMBER_ASSIGNMENT_DECLARATIONS,
+		"reading: Reading",
+		["    const total: i16 = reading.value + 1"],
+	);
+	const incompatible = analyzeMemberAssignment(
+		MEMBER_ASSIGNMENT_DECLARATIONS,
+		"reading: Reading",
+		[
+			"    if (reading.value != null) {",
+			'        reading.value = "no"',
+			"    }",
+		],
+	);
+	return [
+		expectEqual(
+			"a nullable member expression outside narrowing still mismatches the target",
+			mismatches,
+			1,
+		),
+		expectEqual(
+			"an incompatible value assigned to the narrowed member is still rejected",
+			incompatible.mismatches,
+			1,
+		),
+	];
+};
+
 export const runNarrowingMemberChecks = () => {
 	return [
+		checkNarrowedMemberBinaryAssignmentAccepted(),
+		checkNarrowedMemberCompoundAssignmentAccepted(),
+		checkNarrowedNestedMemberBinaryAssignmentAccepted(),
+		checkNarrowedIndexedMemberBinaryAssignmentAccepted(),
+		checkNonNullableParameterMemberAssignmentAccepted(),
+		...checkUnnarrowedMemberBinaryAssignmentStillRejected(),
 		...checkNarrowedConsequentAcceptsMember(),
 		...checkNarrowedAlternateAcceptsMember(),
 		checkNarrowingInvalidatedByReassignment(),

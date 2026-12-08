@@ -78,8 +78,8 @@ diagnostics:
 types:
 - none
 
-// non-function method property reports assignmentTypeMismatch
+// non-function method property reports a single objectFieldTypeMismatch
 diagnostics:
-- error error.assignmentTypeMismatch @ 9:14: Cannot assign 'i16' value to 'paint' of type '() => void'.
+- error error.objectFieldTypeMismatch @ 9:21: Cannot assign 'i16' to field 'paint' of type '() => void'.
 types:
 - none

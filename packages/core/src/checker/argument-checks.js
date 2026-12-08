@@ -14,8 +14,14 @@ import {
 	checkIdentifierArgument,
 	checkMemberArgument,
 } from "./identifier-argument-checks.js";
+import { isObjectShapeType } from "./object-shapes.js";
 import { inferLiteralType, resolveLiteralDataType } from "./type-resolution.js";
-import { CHARACTER_TYPES, INTEGER_TYPES, TYPE_RANGES } from "./types.js";
+import {
+	CHARACTER_TYPES,
+	getNonNullableType,
+	INTEGER_TYPES,
+	TYPE_RANGES,
+} from "./types.js";
 
 // An `AsyncTask<T>` argument only becomes its payload after `await`. Passing the
 // wrapper to a parameter that expects the payload (nominal or inferred shape)
@@ -46,11 +52,47 @@ export const checkAsyncTaskArgument = (state, argument, param) => {
 	return true;
 };
 
+// An anonymous shape is never rebuilt into a nominal object parameter: the
+// value must be annotated at its declaration so codegen emits the target struct
+// directly. A direct object-literal argument is already contextually typed by
+// the parameter and stays accepted.
+const checkShapeArgumentToNominal = (state, argument, param) => {
+	if (!param?.type) {
+		return false;
+	}
+	// A nullable destination (`Reading | null`) still stores the nominal struct:
+	// the payload is the non-nullable part, so the shape check must look it up
+	// there instead of the raw `Reading | null` key.
+	const nominalType = getNonNullableType(param.type);
+	if (!state.objectTypes?.[nominalType]?.fields) {
+		return false;
+	}
+	if (argument.type === AST_NODE.objectLiteral) {
+		return false;
+	}
+	const argumentType = state.context.resolveCheckExpressionType(argument);
+	if (!isObjectShapeType(argumentType)) {
+		return false;
+	}
+	state.errors.push(
+		makeDiagnostic({
+			code: ERROR_CODE.objectLiteralRequiresAnnotation,
+			params: { type: nominalType },
+			location: argument.loc,
+		}),
+	);
+	return true;
+};
+
 export const checkArgumentAgainstParam = (state, argument, param) => {
 	checkAllowedArgumentValue(state.errors, argument, param);
 	if (!param?.type) return;
 
 	if (checkAsyncTaskArgument(state, argument, param)) {
+		return;
+	}
+
+	if (checkShapeArgumentToNominal(state, argument, param)) {
 		return;
 	}
 
@@ -61,6 +103,17 @@ export const checkArgumentAgainstParam = (state, argument, param) => {
 			state.errors,
 			state.context.resolveVariableTypeAt,
 			state.context.resolveCheckExpressionType,
+			state.objectTypes,
+			{
+				objectTypes: state.objectTypes,
+				resolveNameType: state.context.resolveVariableNameType,
+				wordSize: state.wordSize,
+				localNames: state.context.resolveLocalBindingNames(),
+				resolveCallType: state.resolveCallType ?? null,
+				enumTypes: null,
+				ast: state.ast,
+				resolveImportedFunction: state.resolveImportedFunction ?? null,
+			},
 		)
 	) {
 		return;

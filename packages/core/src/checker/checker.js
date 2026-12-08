@@ -15,6 +15,7 @@ import {
 	checkFunctionReturnChecks,
 	checkLiteralAndArrayUsage,
 	checkMissingInitializers,
+	checkNullInitializerAnnotations,
 	checkRequiredFunctionsAndSetup,
 	checkUnusedImports,
 } from "./final-checks.js";
@@ -60,6 +61,7 @@ import {
 	collectUsageInfo,
 } from "./usage-walks.js";
 import { collectVariableTypes } from "./variables.js";
+import { checkVoidValueUsage } from "./void-checks.js";
 import { SCOPE_NODE_TYPES } from "./walk.js";
 
 const compareErrorsByPosition = (first, second) => {
@@ -97,6 +99,9 @@ export const check = (ast, libs = {}) => {
 	const resolveImportedName = makeResolveImportedName(importAliases);
 	const libFunctionDefinitions =
 		buildLibraryFunctionDefinitions(libraryFunctions);
+	const resolveImportedFunction = (name) => {
+		return libFunctionDefinitions[resolveImportedName(name)];
+	};
 	const resolveLibraryCallType = (name, argumentTypes = []) => {
 		return resolveDefinitionReturnType(
 			libFunctionDefinitions[resolveImportedName(name)],
@@ -114,7 +119,7 @@ export const check = (ast, libs = {}) => {
 		resolveLibraryCallType,
 		wordSize,
 		objectTypes,
-		(name) => libFunctionDefinitions[resolveImportedName(name)],
+		resolveImportedFunction,
 	);
 	let { variableTypes } = projectTypes;
 	const { userFunctionReturnTypes, resolveCallType } = projectTypes;
@@ -211,6 +216,7 @@ export const check = (ast, libs = {}) => {
 		libEnumMemberToType,
 		libEnumMembersByType,
 		resolveImportedName,
+		resolveImportedFunction,
 		resolveLibraryCallType,
 		scopeNodeTypes,
 		calls: [],
@@ -238,7 +244,7 @@ export const check = (ast, libs = {}) => {
 		resolveCallType,
 		wordSize,
 		objectTypes,
-		(name) => libFunctionDefinitions[resolveImportedName(name)],
+		resolveImportedFunction,
 		narrowingRegions,
 	);
 	state.variableTypes = variableTypes;
@@ -270,6 +276,7 @@ export const check = (ast, libs = {}) => {
 		enumTypes,
 		functionDefinitions,
 		resolveImportedName,
+		resolveImportedFunction,
 		wordSize,
 		resolveCallType,
 		narrowingRegions,
@@ -307,6 +314,8 @@ export const check = (ast, libs = {}) => {
 
 	checkLiteralAndArrayUsage(state);
 	checkMissingInitializers(state);
+	checkNullInitializerAnnotations(state);
+	checkVoidValueUsage(state);
 	checkThisUsage(state);
 	checkUndefinedReferences(state);
 	checkUsedBeforeDeclaration(state);

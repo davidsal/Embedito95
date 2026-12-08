@@ -827,6 +827,88 @@ const checkAsyncTaskPassedToFunction = () => {
 	];
 };
 
+const countErrorCode = (errors, errorCode) => {
+	return errors.filter((error) => {
+		return error.code === errorCode;
+	}).length;
+};
+
+// A member read used as an object-literal field value resolves to
+// `UNRESOLVED_TYPE` (a sentinel whose literal value is "Pin"). The field check
+// must not compare that sentinel against the nominal field type and report a
+// bogus `Pin` mismatch: the anonymous shape assigned to a member and the array
+// annotated with a literal that reads a member are both valid.
+const OBJECT_FIELD_MEMBER_READ_SOURCE = [
+	"type Reading = { value: u8, label: string }",
+	"type Point = { value: u8, scaled: u8 }",
+	"type State = { value: Point, seed: u8 }",
+	"const seed = 1 as u8",
+	"const state: State = { value: { value: seed, scaled: 1 as u8 }, seed: seed }",
+	"const update = () => {",
+	"    state.value = { value: state.seed, scaled: 1 as u8 }",
+	"}",
+	"const other = { value: 5 as u8 }",
+	'const list: Reading[] = [{ value: other.value, label: "x" }]',
+].join("\n");
+
+// Negative control: a nominal member read whose type is incompatible with the
+// field must still be reported. Without resolving the member against
+// `objectTypes`, the read collapses to `UNRESOLVED_TYPE` and the mismatch is
+// silently accepted.
+const OBJECT_FIELD_MEMBER_READ_MISMATCH_SOURCE = [
+	"type Reading = { value: u8, label: string }",
+	"type C = { count: u8 }",
+	"type O = { count: string }",
+	'const o: O = { count: "x" }',
+	"const c: C = { count: o.count }",
+	'const badOther = { value: "x" as string }',
+	'const badList: Reading[] = [{ value: badOther.value, label: "x" }]',
+].join("\n");
+
+const checkMemberReadObjectFieldHasNoFalsePositive = () => {
+	const errors = checkSource(OBJECT_FIELD_MEMBER_READ_SOURCE, LIBRARIES).errors;
+	const mismatchErrors = checkSource(
+		OBJECT_FIELD_MEMBER_READ_MISMATCH_SOURCE,
+		LIBRARIES,
+	).errors;
+	return [
+		expectEqual(
+			"a member read field value produces no objectFieldTypeMismatch",
+			countErrorCode(errors, ERROR_CODE.objectFieldTypeMismatch),
+			0,
+		),
+		expectEqual(
+			"an incompatible member read field value reports objectFieldTypeMismatch",
+			countErrorCode(mismatchErrors, ERROR_CODE.objectFieldTypeMismatch),
+			2,
+		),
+	];
+};
+
+// A `const` reassignment must be reported exactly once, even when the
+// assignment also resolves its target type (the range walk pushed the target
+// type between two identical emissions).
+const DOUBLE_CONST_REASSIGNMENT_SOURCE = [
+	"const a = 1 as u8",
+	"const mutate = () => {",
+	"    a = 2 as u8",
+	"}",
+].join("\n");
+
+const checkConstReassignmentReportedOnce = () => {
+	const errors = checkSource(
+		DOUBLE_CONST_REASSIGNMENT_SOURCE,
+		LIBRARIES,
+	).errors;
+	return [
+		expectEqual(
+			"a const reassignment reports exactly one constReassignment",
+			countErrorCode(errors, ERROR_CODE.constReassignment),
+			1,
+		),
+	];
+};
+
 export const runMemberAccessChecks = () => {
 	return [
 		...checkUnknownArgumentMember(),
@@ -846,5 +928,7 @@ export const runMemberAccessChecks = () => {
 		...checkAsyncTaskNegativeCases(),
 		...checkAsyncTaskPassedToFunction(),
 		...checkAsyncTaskAwaitedCallBuilds(),
+		...checkMemberReadObjectFieldHasNoFalsePositive(),
+		...checkConstReassignmentReportedOnce(),
 	];
 };

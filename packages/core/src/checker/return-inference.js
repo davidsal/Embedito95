@@ -9,7 +9,7 @@ import {
 	resolveLiteralDataType,
 	resolveNegationType,
 } from "./type-resolution.js";
-import { isNumericType, NULL_TYPE } from "./types.js";
+import { getNonNullableType, isNumericType, NULL_TYPE } from "./types.js";
 
 const mergeReturnTypes = (types) => {
 	const unique = [...new Set(types.filter(Boolean))];
@@ -168,6 +168,21 @@ const resolveReturnArgumentType = (
 				resolveImportedFunction,
 				narrowingRegions,
 			);
+			// `??` is not an arithmetic promotion: it yields the non-null left
+			// operand or the right one, so the return type is the union of both
+			// with the same merge table every other branch uses.
+			if (node.operator === "??") {
+				const nonNullLeft = left ? getNonNullableType(left) : null;
+				const merged = mergeReturnTypes([nonNullLeft, right].filter(Boolean));
+				if (!merged.conflict) {
+					return merged.type;
+				}
+				// Mixed integer signs do not fit a single range, so fall back to
+				// the existing binary promotion table instead of losing the type.
+				return nonNullLeft && right
+					? resolveBinaryOperationType(node.operator, nonNullLeft, right)
+					: null;
+			}
 			return left && right
 				? resolveBinaryOperationType(node.operator, left, right)
 				: null;

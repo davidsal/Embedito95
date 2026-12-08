@@ -275,7 +275,7 @@ const buildReport = () => {
 		},
 		{
 			label:
-				"non-function method property reports assignmentTypeMismatch",
+				"non-function method property reports a single objectFieldTypeMismatch",
 			probes: [],
 			body: [
 				...WRITER_TYPES,

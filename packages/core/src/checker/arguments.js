@@ -9,6 +9,10 @@ import {
 	literalMatchesType,
 } from "./narrowing-type-match.js";
 import { resolveObjectFieldType } from "./object-shapes.js";
+import {
+	isTypeAssignableTo,
+	validateArrayLiteralElements,
+} from "./object-validation.js";
 import { inferLiteralType, resolveLiteralDataType } from "./type-resolution.js";
 import {
 	getNonNullableType,
@@ -51,20 +55,50 @@ const resolveArrayArgumentType = (
 };
 
 // Array parameters are invariant: `Array<T>` and `Array<U>` are distinct C++
-// types with no implicit conversion, so the element type must match exactly.
-// Returns true when the parameter is an array (the caller should not fall
-// through to the scalar checks).
+// types with no implicit conversion. The check delegates to the single
+// assignability predicate (`isTypeAssignableTo`) so method/array-literal
+// arguments share the same rule as fields, declarations and returns. Returns
+// true when the parameter is an array (the caller should not fall through to
+// the scalar checks).
 export const checkArrayArgument = (
 	argument,
 	param,
 	errors,
 	resolveVariableTypeAt,
 	resolveExpressionType,
+	objectTypes = null,
+	arrayLiteralContext = null,
 ) => {
 	const paramArray = parseArrayType(param.type);
 
 	if (!paramArray) {
 		return false;
+	}
+
+	// An array literal is contextually typed by the parameter's element type, so
+	// each element goes through the same element-assignability rule as an array
+	// declaration/field (ranges, shapes, functions). Comparing the literal's own
+	// inferred element type would let `send([300])` through, because small
+	// integer literals widen to the word type and a numeric conversion is
+	// accepted. The context is optional so callers that lack the declaration
+	// machinery keep the previous behavior.
+	if (argument?.type === AST_NODE.arrayLiteral && arrayLiteralContext) {
+		validateArrayLiteralElements(
+			argument,
+			paramArray.elementType,
+			arrayLiteralContext.objectTypes,
+			arrayLiteralContext.resolveNameType,
+			arrayLiteralContext.wordSize,
+			arrayLiteralContext.localNames,
+			errors,
+			param.name,
+			false,
+			arrayLiteralContext.resolveCallType,
+			arrayLiteralContext.enumTypes,
+			arrayLiteralContext.ast,
+			arrayLiteralContext.resolveImportedFunction,
+		);
+		return true;
 	}
 
 	const argumentType = resolveArrayArgumentType(
@@ -73,26 +107,22 @@ export const checkArrayArgument = (
 		resolveExpressionType,
 	);
 
-	if (argumentType) {
-		const argumentArray = parseArrayType(argumentType);
-
-		if (
-			!argumentArray ||
-			argumentArray.elementType !== paramArray.elementType
-		) {
-			errors.push(
-				makeDiagnostic({
-					code: ERROR_CODE.argumentTypeMismatch,
-					params: {
-						name: param.name,
-						expected: param.type,
-						actual: argumentType,
-						value: describeExpression(argument),
-					},
-					location: argument.loc,
-				}),
-			);
-		}
+	if (
+		argumentType &&
+		!isTypeAssignableTo(param.type, argumentType, objectTypes)
+	) {
+		errors.push(
+			makeDiagnostic({
+				code: ERROR_CODE.argumentTypeMismatch,
+				params: {
+					name: param.name,
+					expected: param.type,
+					actual: argumentType,
+					value: describeExpression(argument),
+				},
+				location: argument.loc,
+			}),
+		);
 	}
 
 	return true;
@@ -276,6 +306,12 @@ const checkLiteralParameterRange = (argument, param, errors) => {
 	);
 };
 
+// Array arguments delegate to the single assignability predicate inside
+// `checkArrayArgument`. Scalar method arguments keep their dedicated pass below:
+// they match against each member of a declared union, resolve library enums and
+// validate literal parameter ranges (`param.minimum`/`maximum`) that the
+// type-only predicate does not model. Migrating them would change that
+// union/literal behavior, which is out of MT29's scope.
 export const checkMethodArgument = (
 	argument,
 	param,
@@ -286,6 +322,7 @@ export const checkMethodArgument = (
 	resolveExpressionType = null,
 	objectTypes = null,
 	narrowingRegions = null,
+	arrayLiteralContext = null,
 ) => {
 	checkAllowedArgumentValue(errors, argument, param);
 	if (!param?.type) {
@@ -299,6 +336,8 @@ export const checkMethodArgument = (
 			errors,
 			resolveVariableTypeAt,
 			resolveExpressionType,
+			objectTypes,
+			arrayLiteralContext,
 		)
 	) {
 		return;

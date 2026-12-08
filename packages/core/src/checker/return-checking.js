@@ -5,6 +5,7 @@ import {
 	isAsyncTaskType,
 	parseAsyncTaskType,
 } from "./async-task-type.js";
+import { isObjectShapeType } from "./object-shapes.js";
 import { validateObjectAssignment } from "./object-validation.js";
 import { findInvalidReturns } from "./return-assignability.js";
 import { inferFunctionReturnType } from "./return-inference.js";
@@ -39,6 +40,8 @@ export const checkFunctionReturnTypes = (
 	objectTypes,
 	errors,
 	narrowingRegions,
+	enumTypes = null,
+	resolveImportedFunction = null,
 ) => {
 	if (!functionExpression) {
 		return;
@@ -79,7 +82,7 @@ export const checkFunctionReturnTypes = (
 		: inferred;
 
 	const invalidReturns = inferred.type
-		? findInvalidReturns(payloadAnnotation, returnsToValidate, objectTypes)
+		? findInvalidReturns(payloadAnnotation, returnsToValidate)
 		: [];
 
 	for (const invalid of invalidReturns) {
@@ -87,6 +90,21 @@ export const checkFunctionReturnTypes = (
 			invalid.argument?.type === AST_NODE.objectLiteral &&
 			objectTypes?.[payloadAnnotation]
 		) {
+			continue;
+		}
+		// An anonymous shape returned where a nominal type is declared is not
+		// rebuilt; the value must be annotated at its declaration instead.
+		if (
+			isObjectShapeType(invalid.type) &&
+			objectTypes?.[payloadAnnotation]?.fields
+		) {
+			errors.push(
+				makeDiagnostic({
+					code: ERROR_CODE.objectLiteralRequiresAnnotation,
+					params: { type: payloadAnnotation },
+					location: invalid.loc ?? fallbackLocation,
+				}),
+			);
 			continue;
 		}
 		errors.push(
@@ -118,6 +136,12 @@ export const checkFunctionReturnTypes = (
 			objectTypes,
 			resolveNameType,
 			wordSize,
+			null,
+			false,
+			resolveCallType,
+			enumTypes,
+			ast,
+			resolveImportedFunction,
 		);
 
 		if (fieldErrors.length > 0) {

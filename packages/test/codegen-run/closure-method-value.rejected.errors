@@ -1,1 +1,1 @@
-Cannot assign 'i16' value to 'paint' of type '() => void'.
+Cannot assign 'i16' to field 'paint' of type '() => void'.

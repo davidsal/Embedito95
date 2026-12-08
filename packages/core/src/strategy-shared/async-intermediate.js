@@ -10,13 +10,10 @@ import { parse } from "../parser/index.js";
 import { rebaseLines } from "./async-ast-utils.js";
 import { rewriteAsyncCalls } from "./async-call-rewrite.js";
 import {
-	collectAsyncDeclarations,
 	collectAsyncFunctionNames,
 	collectAsyncParams,
 	collectImportedNames,
 	collectImportedSet,
-	collectInlineTimers,
-	collectInlineWrappers,
 	collectLibraryAsync,
 	collectLocalReturnTypes,
 	collectObjectTypes,
@@ -47,6 +44,11 @@ import {
 } from "./async-import-partition.js";
 import { pruneUnusedImports } from "./async-imports.js";
 import { mergeLibraryImports } from "./async-imports-merge.js";
+import {
+	collectAsyncDeclarations,
+	collectInlineTimers,
+	collectInlineWrappers,
+} from "./async-inline-timers.js";
 import {
 	applyAsyncReturnAliases,
 	insertReturnAliasTypes,

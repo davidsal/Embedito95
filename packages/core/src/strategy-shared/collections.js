@@ -5,6 +5,7 @@ import {
 	ENUM_C_TYPE_PREFIX,
 	ENUM_TYPES_MARKER,
 	ENUM_UNDERLYING_C_TYPE,
+	QUOTE_SINGLE,
 	SPECIAL_LIBRARY_TYPES,
 } from "../constants.js";
 import { renderExpression } from "./expression.js";
@@ -12,7 +13,14 @@ import { renderTypedObjectLiteral } from "./object-literal-render.js";
 import { expressionDataType } from "./type-resolve.js";
 
 const renderArrayElement = (element, elementType, context, lines) => {
-	if (element?.type === AST_NODE.literal && typeof element.value === "string") {
+	// A single-quoted literal is a `char`; it must keep its character form
+	// (`'a'`) instead of becoming a string (`"a"`), which does not convert to a
+	// `char` element. Double-quoted literals stay string literals.
+	if (
+		element?.type === AST_NODE.literal &&
+		typeof element.value === "string" &&
+		element.quote !== QUOTE_SINGLE
+	) {
 		return JSON.stringify(element.value);
 	}
 	if (element?.type === AST_NODE.arrayLiteral) {

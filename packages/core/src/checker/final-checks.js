@@ -105,6 +105,50 @@ export const checkMissingInitializers = (state) => {
 	});
 };
 
+// `null` carries no type of its own and there is no integer width to widen from,
+// so an unannotated declaration cannot infer what `T` is. Libraries are compiled
+// separately (their generated/default values may legitimately start as `null`),
+// so the rule only applies to user code.
+const isBareNullInitializer = (declaration) => {
+	return (
+		declaration?.init?.type === AST_NODE.literal &&
+		declaration.init.value === null
+	);
+};
+
+export const checkNullInitializerAnnotations = (state) => {
+	if (state.isLibrary) {
+		return;
+	}
+	walk(state.ast, {
+		enter: (node) => {
+			if (node.type !== AST_NODE.variableDeclaration) {
+				return;
+			}
+			const declaration = getDeclaration(node);
+			if (!declaration) {
+				return;
+			}
+			if (declaration.id?.typeAnnotation?.type) {
+				return;
+			}
+			if (!isBareNullInitializer(declaration)) {
+				return;
+			}
+			state.errors.push(
+				makeDiagnostic({
+					code: ERROR_CODE.nullInitializerTypeAnnotation,
+					params: {
+						name: declaration.id?.name ?? "?",
+						kind: node.kind,
+					},
+					location: declaration.id?.loc ?? node.loc,
+				}),
+			);
+		},
+	});
+};
+
 export const checkRequiredFunctionsAndSetup = (state) => {
 	if (!state.isEntry) {
 		return;
@@ -219,6 +263,8 @@ export const checkFunctionReturnChecks = (state) => {
 				state.objectTypes,
 				state.errors,
 				state.context.narrowingRegions,
+				state.enumTypes,
+				state.resolveImportedFunction,
 			);
 		},
 	});
@@ -237,6 +283,8 @@ export const checkFunctionReturnChecks = (state) => {
 			state.objectTypes,
 			state.errors,
 			state.context.narrowingRegions,
+			state.enumTypes,
+			state.resolveImportedFunction,
 		);
 	}
 };

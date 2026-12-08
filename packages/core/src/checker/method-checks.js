@@ -227,6 +227,16 @@ const validateResolvedMethod = (
 			state.context.resolveMethodArgumentType,
 			state.objectTypes,
 			state.narrowingRegions,
+			{
+				objectTypes: state.objectTypes,
+				resolveNameType: state.context.resolveVariableNameType,
+				wordSize: state.wordSize,
+				localNames: state.context.resolveLocalBindingNames(),
+				resolveCallType: state.resolveCallType ?? null,
+				enumTypes: null,
+				ast: state.ast,
+				resolveImportedFunction: state.resolveImportedFunction ?? null,
+			},
 		);
 	}
 };

@@ -5,8 +5,6 @@ import {
 	collectClosureFactories,
 	collectLocalClosureDeclarations,
 	findReturnObjectLiteral,
-	resolveDeclaredReturnType,
-	resolveReturnedMethodExpression,
 } from "./closure-analysis.js";
 import {
 	findReferencedFunctionExpression,
@@ -203,15 +201,6 @@ const isClosureDeclaration = (node) => {
 	);
 };
 
-const formatMethodType = (method) => {
-	const params = (method?.params ?? [])
-		.map((param) => {
-			return param.type ?? "?";
-		})
-		.join(", ");
-	return `(${params}) => ${method?.returnType ?? "void"}`;
-};
-
 const findNestedClosureInObject = (objectLiteral, localClosureNames) => {
 	for (const property of objectLiteral.properties ?? []) {
 		if (property.value?.type === AST_NODE.functionExpression) {
@@ -395,54 +384,6 @@ const checkClosureFactoryStatements = (factories, errors) => {
 	}
 };
 
-const checkReturnedMethodValues = (state) => {
-	const { ast, errors, objectTypes, context } = state;
-	walk(ast, {
-		enter: (node) => {
-			if (!isClosureDeclaration(node)) {
-				return;
-			}
-			const declaration = node.declarations[0];
-			const methods =
-				objectTypes?.[resolveDeclaredReturnType(declaration)]?.methods;
-			if (!methods) {
-				return;
-			}
-			const returnObj = findReturnObjectLiteral(declaration.init);
-			if (!returnObj) {
-				return;
-			}
-			const closureDeclarations = collectLocalClosureDeclarations(
-				declaration.init,
-			);
-			for (const property of returnObj.properties ?? []) {
-				const method = methods[property.key];
-				if (!method) {
-					continue;
-				}
-				if (resolveReturnedMethodExpression(property, closureDeclarations)) {
-					continue;
-				}
-				const actualType = context.resolveCheckExpressionType(property.value);
-				if (!actualType) {
-					continue;
-				}
-				errors.push(
-					makeDiagnostic({
-						code: ERROR_CODE.assignmentTypeMismatch,
-						params: {
-							name: property.key,
-							type: formatMethodType(method),
-							rhsType: actualType,
-						},
-						location: property.loc,
-					}),
-				);
-			}
-		},
-	});
-};
-
 export const checkClosureUsage = (state) => {
 	const { ast, errors, objectTypes } = state;
 	const factories = collectClosureFactories(ast, objectTypes);
@@ -455,6 +396,5 @@ export const checkClosureUsage = (state) => {
 		errors,
 	);
 	checkClosureFactoryStatements(factories, errors);
-	checkReturnedMethodValues(state);
 	checkAnonymousObjectFunctions(state);
 };

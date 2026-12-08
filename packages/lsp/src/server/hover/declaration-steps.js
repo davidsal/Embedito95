@@ -25,6 +25,7 @@ const buildFunctionVariableHover = (statement, declaration, context) => {
 		context.hoverWordSize,
 		context.syntaxTree,
 		context.objectTypes,
+		context.narrowingRegions,
 	);
 
 	if (!signature) {

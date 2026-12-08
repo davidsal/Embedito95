@@ -53,6 +53,7 @@ import {
 	MEMBER_ACCESS_UNIT_CHECKS_GROUP,
 	METHOD_ARGUMENT_UNIT_CHECKS_GROUP,
 	MONITOR_STATE_UNIT_CHECKS_GROUP,
+	NATURAL_INFERENCE_UNIT_CHECKS_GROUP,
 	NUMERIC_CONVERSION_UNIT_CHECKS_GROUP,
 	NUMERIC_INVARIANTS_UNIT_CHECKS_GROUP,
 	POSIX_STRATEGY_UNIT_CHECKS_GROUP,
@@ -64,6 +65,7 @@ import {
 	REGISTRY_INT128_NEGATION_UNIT_CHECKS_GROUP,
 	REGISTRY_POST_INSTALL_UNIT_CHECKS_GROUP,
 	REGISTRY_STM32_PARALLEL_COMPILE_UNIT_CHECKS_GROUP,
+	RETURN_INFERENCE_UNIT_CHECKS_GROUP,
 	SHADOWING_CODEGEN_UNIT_CHECKS_GROUP,
 	SHARED_CONSTANTS_UNIT_CHECKS_GROUP,
 	SNAPSHOT_DIRECTORY_NAME,
@@ -110,6 +112,7 @@ import { runLspWireSlaveChecks } from "./lsp-wire-slave-checks.js";
 import { runMemberAccessChecks } from "./member-access-checks.js";
 import { runMethodArgumentChecks } from "./method-argument-checks.js";
 import { runNarrowingMemberChecks } from "./narrowing-member-checks.js";
+import { runNaturalInferenceChecks } from "./natural-inference-checks.js";
 import { runNumericConversionChecks } from "./numeric-conversion-checks.js";
 import { runNumericInvariantChecks } from "./numeric-invariants-checks.js";
 import { runPosixStrategyChecks } from "./posix-strategy-checks.js";
@@ -120,6 +123,7 @@ import { runRegistryEnumResolutionChecks } from "./registry-enum-resolution-chec
 import { runRegistryInt128NegationChecks } from "./registry-int128-negation-checks.js";
 import { runRegistryPostInstallChecks } from "./registry-post-install-checks.js";
 import { printGroupStatus, reportUnitChecks } from "./reporting.js";
+import { runReturnInferenceChecks } from "./return-inference-checks.js";
 import { runShadowingCodegenChecks } from "./shadowing-codegen-checks.js";
 import { runSharedConstantsChecks } from "./shared-constants-checks.js";
 import { processSnapshotFile, snapshotBuild } from "./snapshot-comparison.js";
@@ -317,6 +321,17 @@ export const run = async () => {
 	const narrowingMemberResults = runNarrowingMemberChecks();
 	reportUnitChecks(MEMBER_ACCESS_UNIT_CHECKS_GROUP, narrowingMemberResults);
 	collectMismatches(narrowingMemberResults, mismatches);
+
+	const returnInferenceResults = runReturnInferenceChecks();
+	reportUnitChecks(RETURN_INFERENCE_UNIT_CHECKS_GROUP, returnInferenceResults);
+	collectMismatches(returnInferenceResults, mismatches);
+
+	const naturalInferenceResults = await runNaturalInferenceChecks();
+	reportUnitChecks(
+		NATURAL_INFERENCE_UNIT_CHECKS_GROUP,
+		naturalInferenceResults,
+	);
+	collectMismatches(naturalInferenceResults, mismatches);
 
 	const methodArgumentResults = runMethodArgumentChecks();
 	reportUnitChecks(METHOD_ARGUMENT_UNIT_CHECKS_GROUP, methodArgumentResults);

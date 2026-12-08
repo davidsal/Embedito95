@@ -62,6 +62,90 @@ checker returnTypeMismatch: no
 checker functionTypeAnnotation: no
 checker nullableOperation: no
 
+// return -1; return a [a: i16]
+inferred: i16
+checker incompatibleReturnTypes: no
+checker returnTypeMismatch: no
+checker functionTypeAnnotation: no
+checker nullableOperation: no
+
+// return a ?? -1 [a: i16]
+inferred: i16
+checker incompatibleReturnTypes: no
+checker returnTypeMismatch: no
+checker functionTypeAnnotation: no
+checker nullableOperation: no
+
+// return a ?? -1 [a: i16 | null]
+inferred: i16
+checker incompatibleReturnTypes: no
+checker returnTypeMismatch: no
+checker functionTypeAnnotation: no
+checker nullableOperation: no
+
+// return a > 0 ? -1 : a [a: i16]
+inferred: i16
+checker incompatibleReturnTypes: no
+checker returnTypeMismatch: no
+checker functionTypeAnnotation: no
+checker nullableOperation: no
+
+// return a > 0 ? 0.0 : a [a: f32]
+inferred: f32
+checker incompatibleReturnTypes: no
+checker returnTypeMismatch: no
+checker functionTypeAnnotation: no
+checker nullableOperation: no
+
+// return a > 0 ? 0.0 : a [a: f64]
+inferred: f64
+checker incompatibleReturnTypes: no
+checker returnTypeMismatch: no
+checker functionTypeAnnotation: no
+checker nullableOperation: no
+
+// if (reading.value == null) {;     return -1; }; return reading.value + 10 [reading: Reading]
+inferred: i16
+checker incompatibleReturnTypes: no
+checker returnTypeMismatch: no
+checker functionTypeAnnotation: no
+checker nullableOperation: no
+
+// return reading.value ?? -1 [reading: Reading]
+inferred: i16
+checker incompatibleReturnTypes: no
+checker returnTypeMismatch: no
+checker functionTypeAnnotation: no
+checker nullableOperation: no
+
+// if (sample.celsius == null) {;     return 0.0; }; return sample.celsius [sample: Sample]
+inferred: f32
+checker incompatibleReturnTypes: no
+checker returnTypeMismatch: no
+checker functionTypeAnnotation: no
+checker nullableOperation: no
+
+// if (sample.wide == null) {;     return 0.0; }; return sample.wide [sample: Sample]
+inferred: f64
+checker incompatibleReturnTypes: no
+checker returnTypeMismatch: no
+checker functionTypeAnnotation: no
+checker nullableOperation: no
+
+// return sample.celsius [sample: Sample]
+inferred: f32 | null
+checker incompatibleReturnTypes: no
+checker returnTypeMismatch: no
+checker functionTypeAnnotation: no
+checker nullableOperation: no
+
+// return sample.wide [sample: Sample]
+inferred: f64 | null
+checker incompatibleReturnTypes: no
+checker returnTypeMismatch: no
+checker functionTypeAnnotation: no
+checker nullableOperation: no
+
 // return a; return b [a: i16, b: f64]
 inferred: f64
 checker incompatibleReturnTypes: no

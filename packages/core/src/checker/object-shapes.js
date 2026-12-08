@@ -175,7 +175,11 @@ export const decodeObjectShape = (type) => {
 	return fields;
 };
 
-const getObjectFieldDefinition = (objectType, fieldName, objectTypes) => {
+export const resolveObjectFieldDefinition = (
+	objectType,
+	fieldName,
+	objectTypes,
+) => {
 	const declared = objectTypes?.[objectType]?.fields?.[fieldName];
 	if (declared) {
 		return declared;
@@ -197,6 +201,7 @@ export const resolveObjectFieldType = (objectType, fieldName, objectTypes) => {
 		return asyncTaskFieldType;
 	}
 	return (
-		getObjectFieldDefinition(objectType, fieldName, objectTypes)?.type ?? null
+		resolveObjectFieldDefinition(objectType, fieldName, objectTypes)?.type ??
+		null
 	);
 };

@@ -56,6 +56,7 @@ diagnostics:
 // a non-function value assigned to a function field is reported clearly
 diagnostics:
 - error error.functionFieldSignatureMismatch @ 6:24: Function field 'handlers.onEvent' does not match the expected signature '(i16) => i16' (found 'value is not a function'): value is not a function.
+- error error.assignmentTypeMismatch @ 6:24: Cannot assign 'i8' value to 'handlers.onEvent' of type 'fn(i16)(i16)'.
 
 // a nested anonymous function field accepts a matching function reference
 diagnostics:
