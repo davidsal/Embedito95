@@ -42,6 +42,8 @@ import {
 	ENTRY_SUFFIX_PATTERN,
 	FRAME_POINTER_ARGUMENT,
 	INCLUDE_ARGUMENT,
+	listFilesByExtension,
+	listHostCoreSources,
 	listScenarios,
 	OUTPUT_ARGUMENT,
 	runCompiledBinary,
@@ -88,7 +90,6 @@ const RECORD_PASS_LIMIT = 4000;
 const REJECTED_SUFFIX = ".rejected.e95";
 const REJECTED_PROJECT_DIRECTORY_NAME = "project-rejected";
 const PROJECT_DIRECTORY_NAME = "project";
-const TYPE_DIRECTORY_NAME = "type";
 const DIGITAL_OPERATION = "digital";
 const ANALOG_OPERATION = "analog";
 const HOST_ANALOG_OPERATION = "E95_ANALOG";
@@ -110,19 +111,6 @@ const listCoreIncludeDirectories = (projectDirectory) => {
 		.filter((directory) => {
 			return existsSync(directory);
 		});
-};
-
-const listFilesByExtension = (directory, extension) => {
-	const results = [];
-	for (const entry of readdirSync(directory, { withFileTypes: true })) {
-		const filePath = join(directory, entry.name);
-		if (entry.isDirectory()) {
-			results.push(...listFilesByExtension(filePath, extension));
-		} else if (entry.name.endsWith(extension)) {
-			results.push(filePath);
-		}
-	}
-	return results;
 };
 
 const parseEventLine = (line, index, eventsPath) => {
@@ -394,12 +382,6 @@ const buildFixture = ({ temporaryDirectory, templateDirectory }, scenario) => {
 	}
 	const modulesDirectory = join(buildDirectory, MODULES_DIRECTORY_NAME);
 	const librariesDirectory = join(buildDirectory, LIBRARIES_DIRECTORY_NAME);
-	const coreTypeDirectory = join(
-		projectDirectory,
-		CORE_LIBRARIES_DIRECTORY_NAME,
-		TYPE_DIRECTORY_NAME,
-		BUILD_DIRECTORY_NAME,
-	);
 	const fixture = {
 		projectDirectory,
 		translationUnitPath: join(buildDirectory, translationUnit),
@@ -409,9 +391,7 @@ const buildFixture = ({ temporaryDirectory, templateDirectory }, scenario) => {
 		librarySources: existsSync(librariesDirectory)
 			? listFilesByExtension(librariesDirectory, MODULE_SOURCE_EXTENSION)
 			: [],
-		coreSources: existsSync(coreTypeDirectory)
-			? listFilesByExtension(coreTypeDirectory, MODULE_SOURCE_EXTENSION)
-			: [],
+		coreSources: listHostCoreSources(projectDirectory),
 		moduleIncludeDirectories: existsSync(modulesDirectory)
 			? listFilesByExtension(modulesDirectory, MODULE_HEADER_EXTENSION).map(
 					(file) => {

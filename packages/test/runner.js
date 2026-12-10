@@ -46,6 +46,7 @@ import {
 	FORMATTER_DIRECTORY_NAME,
 	FUNCTION_TYPE_PARSER_UNIT_CHECKS_GROUP,
 	GREEN_CHECK,
+	HOST_CORE_SOURCES_UNIT_CHECKS_GROUP,
 	LANGUAGE_DIRECTORY_NAME,
 	LINT_POLICY_UNIT_CHECKS_GROUP,
 	LSP_COMPLETION_UNIT_CHECKS_GROUP,
@@ -96,6 +97,7 @@ import { runDocGeneratorChecks } from "./doc-generator-checks.js";
 import { runEntryPointChecks } from "./entry-point-checks.js";
 import { runEventLoopChecks } from "./event-loop-checks.js";
 import { runFunctionTypeParserChecks } from "./function-type-parser-checks.js";
+import { runHostCoreSourcesChecks } from "./host-core-sources-checks.js";
 import { runRegistryIntTypeParityChecks } from "./int-type-parity-checks.js";
 import { listLanguageSnapshots } from "./language-snapshots.js";
 import { runLintPolicyChecks } from "./lint-policy-checks.js";
@@ -282,6 +284,10 @@ export const run = async () => {
 	const cpp11HeaderResults = runCpp11HeaderChecks();
 	reportUnitChecks(CPP11_HEADER_UNIT_CHECKS_GROUP, cpp11HeaderResults);
 	collectMismatches(cpp11HeaderResults, mismatches);
+
+	const hostCoreSourcesResults = await runHostCoreSourcesChecks();
+	reportUnitChecks(HOST_CORE_SOURCES_UNIT_CHECKS_GROUP, hostCoreSourcesResults);
+	collectMismatches(hostCoreSourcesResults, mismatches);
 
 	const toolingResults = await runToolingChecks();
 	reportUnitChecks(TOOLING_UNIT_CHECKS_GROUP, toolingResults);
