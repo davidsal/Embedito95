@@ -1,0 +1,4 @@
+# Initial host millis tick count. Each `getMicros()` is `ticks * 1000`, and
+# `getReading` only reads once `hasElapsedMicros(lastFetch = 0, 2000000)` is true,
+# so the clock starts at 2 000 000 us (2000 ticks) before the first read.
+2000

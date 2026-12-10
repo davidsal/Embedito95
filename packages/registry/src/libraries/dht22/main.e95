@@ -15,7 +15,6 @@ export type Dht22Sensor = {
 }
 
 type SensorReading = {
-    success: boolean
     humidity: f32
     temperature: f32
 }
@@ -29,6 +28,7 @@ const READ_INTERVAL_MICROS: u32 = 2000000
 const READ_TIMEOUT_MICROS: u32 = 10000
 const BYTE_SCALE: u16 = 256
 const TENTH_DIVISOR: f32 = 10
+const EMPTY_READING_VALUE: f32 = 0.0
 const TEMPERATURE_SIGN_FLAG: u8 = 128
 const MINIMUM_TEMPERATURE: f32 = -40.0
 const MAXIMUM_TEMPERATURE: f32 = 80.0
@@ -133,24 +133,25 @@ const decodeHumidity = (humidityHigh: u8, humidityLow: u8): f32 => {
 }
 
 /**
- * Builds the value returned when a read fails.
- * @returns A failed reading
- */
-const makeFailedReading = (): SensorReading => {
-    const reading: SensorReading = {
-        success: false,
-        humidity: 0.0,
-        temperature: 0.0
-    }
-    return reading
-}
-
-/**
  * Performs a full DHT22 read and parses the humidity and temperature values.
+ *
+ * `SensorReading | null` lowers to `nullable<core_object::Object<SensorReading>>`.
+ * The null state is the wrapper's own tag (`isNull`); every failure path returns
+ * `null` without allocating because the codegen emits
+ * `nullable<Object<SensorReading>>{ true, Object<SensorReading>::null() }`, a
+ * tagged null holding a non-owning `Object::null()`. `getReading` tests
+ * `result == null` (which compiles to `result.isNull`) before doing anything
+ * else, so the failure handle is never dereferenced. Only the success path
+ * allocates, and it returns the fixed `{ false, Object<SensorReading>(...) }`
+ * payload that `getReadingValue` reads once the null case has been rejected;
+ * that allocation is the same `Object` construction contract `getSensor`
+ * already relies on, so no new failure mode is introduced here.
+ *
  * @param pin - Digital pin the sensor data line is connected to
- * @returns A reading flagged with whether the checksum and range were valid
+ * @returns The parsed reading, or null when a timeout, the checksum or the
+ * physical range rejects the data
  */
-const readSensor = (pin: Pin): SensorReading => {
+const readSensor = (pin: Pin): SensorReading | null => {
     setMode(pin, OUTPUT)
     setDigital(pin, LOW)
     delayMicros(20000)
@@ -158,46 +159,78 @@ const readSensor = (pin: Pin): SensorReading => {
     delayMicros(50)
 
     if (!waitForLevelChange(pin, LOW)) {
-        return makeFailedReading()
+        return null
     }
 
     if (!waitForLevelChange(pin, HIGH)) {
-        return makeFailedReading()
+        return null
     }
 
-    const humidityHigh = readByte(pin)
-    const humidityLow = readByte(pin)
-    const temperatureHigh = readByte(pin)
-    const temperatureLow = readByte(pin)
-    const checksum = readByte(pin)
+    const humidityHigh: u8 | null = readByte(pin)
+    const humidityLow: u8 | null = readByte(pin)
+    const temperatureHigh: u8 | null = readByte(pin)
+    const temperatureLow: u8 | null = readByte(pin)
+    const checksum: u8 | null = readByte(pin)
 
     if (humidityHigh == null) {
-        return makeFailedReading()
+        return null
     }
     if (humidityLow == null) {
-        return makeFailedReading()
+        return null
     }
     if (temperatureHigh == null) {
-        return makeFailedReading()
+        return null
     }
     if (temperatureLow == null) {
-        return makeFailedReading()
+        return null
     }
     if (checksum == null) {
-        return makeFailedReading()
+        return null
     }
 
     const humidity: f32 = decodeHumidity(humidityHigh, humidityLow)
     const temperature: f32 = decodeTemperature(temperatureHigh, temperatureLow)
-    const success = hasValidChecksum(humidityHigh, humidityLow, temperatureHigh, temperatureLow, checksum) && isTemperatureInRange(temperature)
+
+    if (!hasValidChecksum(humidityHigh, humidityLow, temperatureHigh, temperatureLow, checksum)) {
+        return null
+    }
+
+    if (!isTemperatureInRange(temperature)) {
+        return null
+    }
 
     const reading: SensorReading = {
-        success: success,
         humidity: humidity,
         temperature: temperature
     }
     return reading
 }
+
+/**
+ * Reads one decoded field out of a validated reading.
+ *
+ * `reading` arrives as `SensorReading | null` and this parameter is where the
+ * null check happens: e95 must narrow `reading` before touching a field. The
+ * value is only read after `getReading` has already rejected the null case, so
+ * `EMPTY_READING_VALUE` is never observed; it exists because the field read has
+ * to return `f32` without a second nullable hop.
+ *
+ * @param reading - A reading produced by `readSensor`
+ * @param type - Which decoded field to return
+ * @returns The requested field of the reading
+ */
+const getReadingValue = (reading: SensorReading | null, type: Type): f32 => {
+    if (reading == null) {
+        return EMPTY_READING_VALUE
+    }
+
+    if (type == Type.TEMPERATURE) {
+        return reading.temperature
+    }
+
+    return reading.humidity
+}
+
 /**
  * Creates a DHT22 sensor bound to the given digital pin.
  * @param pin - Digital pin the sensor data line is connected to
@@ -210,15 +243,15 @@ export const getSensor = (pin: Pin): Dht22Sensor => {
 
     const getReading = (type: Type): f32 | null => {
         if (hasElapsedMicros(lastFetch, READ_INTERVAL_MICROS)) {
-            const result = readSensor(pin)
+            const result: SensorReading | null = readSensor(pin)
 
-            if (!result.success) {
+            if (result == null) {
                 return null
             }
 
             lastFetch = getMicros()
-            lastTemperature = result.temperature
-            lastHumidity = result.humidity
+            lastTemperature = getReadingValue(result, Type.TEMPERATURE)
+            lastHumidity = getReadingValue(result, Type.HUMIDITY)
         }
 
         if (type == Type.TEMPERATURE) {

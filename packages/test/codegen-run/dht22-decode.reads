@@ -1,0 +1,8 @@
+# One line per sensor pin: `pin humidityHigh humidityLow temperatureHigh temperatureLow checksum`
+# The host expands each row into the bit-level `digitalRead` script the DHT22
+# driver samples (two framing edges plus three samples per bit).
+7 0 0 128 1 129
+8 0 0 128 1 1
+9 0 0 129 145 18
+10 0 0 129 144 17
+11 0 0 3 32 35

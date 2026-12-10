@@ -12,15 +12,15 @@ nullable<f32> getHumidity(core_object::Object<Dht22Sensor> &self) {
 
 nullable<f32> getReading(core_object::Object<Dht22Sensor> &self, Type type) {
 	if (core_time::hasElapsedMicros(self->lastFetch, READ_INTERVAL_MICROS)) {
-		core_object::Object<SensorReading> result = readSensor(self->pin);
+		nullable<core_object::Object<SensorReading>> result = readSensor(self->pin);
 
-		if (!(result->success)) {
+		if (result.isNull) {
 			return nullable<f32>{ true, 0.0f };
 		}
 
 		self->lastFetch = core_time::getMicros();
-		self->lastTemperature = result->temperature;
-		self->lastHumidity = result->humidity;
+		self->lastTemperature = getReadingValue(result, Type::TEMPERATURE);
+		self->lastHumidity = getReadingValue(result, Type::HUMIDITY);
 	}
 
 	if (type == Type::TEMPERATURE) {
@@ -96,12 +96,7 @@ f32 decodeHumidity(u8 humidityHigh, u8 humidityLow) {
 	return ((f32)(((((u16)(humidityHigh)) * BYTE_SCALE) + ((u16)(humidityLow))))) / TENTH_DIVISOR;
 }
 
-core_object::Object<SensorReading> makeFailedReading() {
-	core_object::Object<SensorReading> reading = core_object::Object<SensorReading>(SensorReading{ false, 0.0, 0.0 });
-	return reading;
-}
-
-core_object::Object<SensorReading> readSensor(core_gpio::Pin pin) {
+nullable<core_object::Object<SensorReading>> readSensor(core_gpio::Pin pin) {
 	core_gpio::setMode(pin, core_gpio::OUTPUT);
 	core_gpio::setDigital(pin, core_gpio::LOW);
 	core_time::delayMicros(20000);
@@ -109,11 +104,11 @@ core_object::Object<SensorReading> readSensor(core_gpio::Pin pin) {
 	core_time::delayMicros(50);
 
 	if (!(waitForLevelChange(pin, core_gpio::LOW))) {
-		return makeFailedReading();
+		return nullable<core_object::Object<SensorReading>>{ true, core_object::Object<SensorReading>::null() };
 	}
 
 	if (!(waitForLevelChange(pin, core_gpio::HIGH))) {
-		return makeFailedReading();
+		return nullable<core_object::Object<SensorReading>>{ true, core_object::Object<SensorReading>::null() };
 	}
 
 	const nullable<u8> humidityHigh = readByte(pin);
@@ -123,27 +118,46 @@ core_object::Object<SensorReading> readSensor(core_gpio::Pin pin) {
 	const nullable<u8> checksum = readByte(pin);
 
 	if (humidityHigh.isNull) {
-		return makeFailedReading();
+		return nullable<core_object::Object<SensorReading>>{ true, core_object::Object<SensorReading>::null() };
 	}
 	if (humidityLow.isNull) {
-		return makeFailedReading();
+		return nullable<core_object::Object<SensorReading>>{ true, core_object::Object<SensorReading>::null() };
 	}
 	if (temperatureHigh.isNull) {
-		return makeFailedReading();
+		return nullable<core_object::Object<SensorReading>>{ true, core_object::Object<SensorReading>::null() };
 	}
 	if (temperatureLow.isNull) {
-		return makeFailedReading();
+		return nullable<core_object::Object<SensorReading>>{ true, core_object::Object<SensorReading>::null() };
 	}
 	if (checksum.isNull) {
-		return makeFailedReading();
+		return nullable<core_object::Object<SensorReading>>{ true, core_object::Object<SensorReading>::null() };
 	}
 
 	const f32 humidity = decodeHumidity(humidityHigh.value, humidityLow.value);
 	const f32 temperature = decodeTemperature(temperatureHigh.value, temperatureLow.value);
-	const boolean success = ({ auto _e95_t0 = hasValidChecksum(humidityHigh.value, humidityLow.value, temperatureHigh.value, temperatureLow.value, checksum.value); (_e95_t0 ? isTemperatureInRange(temperature) : _e95_t0); });
 
-	core_object::Object<SensorReading> reading = core_object::Object<SensorReading>(SensorReading{ success, humidity, temperature });
-	return reading;
+	if (!(hasValidChecksum(humidityHigh.value, humidityLow.value, temperatureHigh.value, temperatureLow.value, checksum.value))) {
+		return nullable<core_object::Object<SensorReading>>{ true, core_object::Object<SensorReading>::null() };
+	}
+
+	if (!(isTemperatureInRange(temperature))) {
+		return nullable<core_object::Object<SensorReading>>{ true, core_object::Object<SensorReading>::null() };
+	}
+
+	core_object::Object<SensorReading> reading = core_object::Object<SensorReading>(SensorReading{ humidity, temperature });
+	return nullable<core_object::Object<SensorReading>>{ false, reading };
+}
+
+f32 getReadingValue(nullable<core_object::Object<SensorReading>> reading, Type type) {
+	if (reading.isNull) {
+		return EMPTY_READING_VALUE;
+	}
+
+	if (type == Type::TEMPERATURE) {
+		return reading.value->temperature;
+	}
+
+	return reading.value->humidity;
 }
 
 }

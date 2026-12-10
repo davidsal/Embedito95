@@ -1,0 +1,12 @@
+# Every read starts by driving its sensor pin LOW (`digital <sensorPin> 0`).
+# Accepted cases then report HIGH on their report pin; rejected cases stay
+# silent. The final event is an accepted report so a rejection that wrongly
+# returns a value writes its failure pin before the sequence completes.
+digital 7 0
+digital 2 1
+digital 8 0
+digital 9 0
+digital 10 0
+digital 3 1
+digital 11 0
+digital 4 1

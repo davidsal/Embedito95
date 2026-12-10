@@ -1,0 +1,63 @@
+import { Pin, setDigital, HIGH } from '@embedito95/gpio'
+import { Dht22Sensor, getSensor } from '@embedito95/dht22'
+
+// Executable DHT22 decode test that goes through the production read path:
+// `getSensor(pin).getTemperature()` -> `getReading` -> `readSensor`, where the
+// bits arrive through `digitalRead` and are decoded into a sign, checked against
+// the checksum and finally gated by the physical temperature range. A read that
+// the sensor accepts reports a HIGH event on its own pin; a read that should be
+// rejected emits no report. A wrong rejection instead writes a failure pin that
+// is not in the expected event sequence, so it shows up as an unexpected event.
+//
+// `dht22-decode.reads` scripts the raw bytes each sensor pin delivers, and
+// `dht22-decode.clock` seeds the host clock past `READ_INTERVAL_MICROS` so the
+// first `getTemperature()` actually triggers a read. A fresh sensor instance per
+// case keeps every read independent (a failed read never updates `lastFetch`).
+//
+// Cases (all with humidity 0x00 0x00):
+//   7 -> accepts 0x80 0x01, checksum 0x81  -> -0.1 C         report on 2
+//   8 -> rejects 0x80 0x01, checksum 0x01 (checksum, range is fine)
+//   9 -> rejects 0x81 0x91, checksum 0x12 (range, checksum is fine) -> -40.1 C
+//   10 -> accepts 0x81 0x90, checksum 0x11 -> -40.0 C        report on 3
+//   11 -> accepts 0x03 0x20, checksum 0x23 -> +80.0 C        report on 4
+//
+// The last expected event is an accepted report, so a rejection that wrongly
+// returns a value (e.g. a dropped range or checksum guard) writes its failure pin
+// before the suite completes and mismatches the expected sequence.
+const FIRST_SENSOR_PIN = Pin.7
+const SECOND_SENSOR_PIN = Pin.8
+const THIRD_SENSOR_PIN = Pin.9
+const FOURTH_SENSOR_PIN = Pin.10
+const FIFTH_SENSOR_PIN = Pin.11
+const FIRST_REPORT_PIN = Pin.2
+const SECOND_REPORT_PIN = Pin.3
+const THIRD_REPORT_PIN = Pin.4
+const CHECKSUM_FAILURE_PIN = Pin.12
+const RANGE_FAILURE_PIN = Pin.13
+
+const expectTemperature = (sensor: Dht22Sensor, expected: f32, pin: Pin) => {
+    if (sensor.getTemperature() == expected) {
+        setDigital(pin, HIGH)
+    }
+}
+
+const expectRejected = (sensor: Dht22Sensor, failurePin: Pin) => {
+    const value: f32 | null = sensor.getTemperature()
+    if (value != null) {
+        setDigital(failurePin, HIGH)
+    }
+}
+
+const setup = () => {}
+
+const main = () => {
+    setup()
+
+    expectTemperature(getSensor(FIRST_SENSOR_PIN), -0.1, FIRST_REPORT_PIN)
+    expectRejected(getSensor(SECOND_SENSOR_PIN), CHECKSUM_FAILURE_PIN)
+    expectRejected(getSensor(THIRD_SENSOR_PIN), RANGE_FAILURE_PIN)
+    expectTemperature(getSensor(FOURTH_SENSOR_PIN), -40.0, SECOND_REPORT_PIN)
+    expectTemperature(getSensor(FIFTH_SENSOR_PIN), 80.0, THIRD_REPORT_PIN)
+}
+
+main()
