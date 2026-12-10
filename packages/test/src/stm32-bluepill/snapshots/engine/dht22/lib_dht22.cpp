@@ -12,15 +12,15 @@ nullable<f32> getHumidity(core_object::Object<Dht22Sensor> &self) {
 
 nullable<f32> getReading(core_object::Object<Dht22Sensor> &self, Type type) {
 	if (core_time::hasElapsedMicros(self->lastFetch, READ_INTERVAL_MICROS)) {
-		nullable<core_object::Object<_readSensorReturn>> result = readSensor(self->pin);
+		core_object::Object<SensorReading> result = readSensor(self->pin);
 
-		if (result.isNull) {
+		if (!(result->success)) {
 			return nullable<f32>{ true, 0.0f };
 		}
 
 		self->lastFetch = core_time::getMicros();
-		self->lastTemperature = result.value->temperature;
-		self->lastHumidity = result.value->humidity;
+		self->lastTemperature = result->temperature;
+		self->lastHumidity = result->humidity;
 	}
 
 	if (type == Type::TEMPERATURE) {
@@ -70,7 +70,38 @@ nullable<u8> readByte(core_gpio::Pin pin) {
 	return nullable<u8>{ false, value };
 }
 
-nullable<core_object::Object<_readSensorReturn>> readSensor(core_gpio::Pin pin) {
+f32 decodeTemperature(u8 temperatureHigh, u8 temperatureLow) {
+	const boolean isNegative = temperatureHigh >= TEMPERATURE_SIGN_FLAG;
+	const u8 magnitudeHigh = (u8)(isNegative ? ((i32)(temperatureHigh) - (i32)(TEMPERATURE_SIGN_FLAG)) : temperatureHigh);
+	const u16 magnitude = (u16)(((i32)(((u16)(magnitudeHigh))) * (i32)(BYTE_SCALE)) + (i32)(((u16)(temperatureLow))));
+	const f32 celsius = ((f32)(magnitude)) / TENTH_DIVISOR;
+
+	if (isNegative) {
+		return -celsius;
+	}
+
+	return celsius;
+}
+
+boolean hasValidChecksum(u8 humidityHigh, u8 humidityLow, u8 temperatureHigh, u8 temperatureLow, u8 checksum) {
+	const u16 sum = (u16)((((i32)(((u16)(humidityHigh))) + (i32)(((u16)(humidityLow)))) + (i32)(((u16)(temperatureHigh)))) + (i32)(((u16)(temperatureLow))));
+	return ((i32)(sum) % (i32)(BYTE_SCALE)) == ((u16)(checksum));
+}
+
+boolean isTemperatureInRange(f32 temperature) {
+	return (temperature >= MINIMUM_TEMPERATURE != 0 ? temperature <= MAXIMUM_TEMPERATURE : temperature >= MINIMUM_TEMPERATURE);
+}
+
+f32 decodeHumidity(u8 humidityHigh, u8 humidityLow) {
+	return ((f32)((((i32)(((u16)(humidityHigh))) * (i32)(BYTE_SCALE)) + (i32)(((u16)(humidityLow)))))) / TENTH_DIVISOR;
+}
+
+core_object::Object<SensorReading> makeFailedReading() {
+	core_object::Object<SensorReading> reading = core_object::Object<SensorReading>(SensorReading{ false, 0.0, 0.0 });
+	return reading;
+}
+
+core_object::Object<SensorReading> readSensor(core_gpio::Pin pin) {
 	core_gpio::setMode(pin, core_gpio::OUTPUT);
 	core_gpio::setDigital(pin, core_gpio::LOW);
 	core_time::delayMicros(20000);
@@ -78,11 +109,11 @@ nullable<core_object::Object<_readSensorReturn>> readSensor(core_gpio::Pin pin) 
 	core_time::delayMicros(50);
 
 	if (!(waitForLevelChange(pin, core_gpio::LOW))) {
-		return nullable<core_object::Object<_readSensorReturn>>{ true, core_object::Object<_readSensorReturn>::null() };
+		return makeFailedReading();
 	}
 
 	if (!(waitForLevelChange(pin, core_gpio::HIGH))) {
-		return nullable<core_object::Object<_readSensorReturn>>{ true, core_object::Object<_readSensorReturn>::null() };
+		return makeFailedReading();
 	}
 
 	const nullable<u8> humidityHigh = readByte(pin);
@@ -92,29 +123,27 @@ nullable<core_object::Object<_readSensorReturn>> readSensor(core_gpio::Pin pin) 
 	const nullable<u8> checksum = readByte(pin);
 
 	if (humidityHigh.isNull) {
-		return nullable<core_object::Object<_readSensorReturn>>{ true, core_object::Object<_readSensorReturn>::null() };
+		return makeFailedReading();
 	}
 	if (humidityLow.isNull) {
-		return nullable<core_object::Object<_readSensorReturn>>{ true, core_object::Object<_readSensorReturn>::null() };
+		return makeFailedReading();
 	}
 	if (temperatureHigh.isNull) {
-		return nullable<core_object::Object<_readSensorReturn>>{ true, core_object::Object<_readSensorReturn>::null() };
+		return makeFailedReading();
 	}
 	if (temperatureLow.isNull) {
-		return nullable<core_object::Object<_readSensorReturn>>{ true, core_object::Object<_readSensorReturn>::null() };
+		return makeFailedReading();
 	}
 	if (checksum.isNull) {
-		return nullable<core_object::Object<_readSensorReturn>>{ true, core_object::Object<_readSensorReturn>::null() };
+		return makeFailedReading();
 	}
 
-	const f32 humidity = ((f32)((((i32)(((u16)(humidityHigh.value))) * (i32)(BYTE_SCALE)) + (i32)(((u16)(humidityLow.value)))))) / TENTH_DIVISOR;
-	const f32 temperature = ((f32)((((i32)(((u16)(temperatureHigh.value))) * (i32)(BYTE_SCALE)) + (i32)(((u16)(temperatureLow.value)))))) / TENTH_DIVISOR;
-	const boolean success = (((((i32)(humidityHigh.value) + (i32)(humidityLow.value)) + (i32)(temperatureHigh.value)) + (i32)(temperatureLow.value)) % (i32)(BYTE_SCALE)) == (u16)(checksum.value);
+	const f32 humidity = decodeHumidity(humidityHigh.value, humidityLow.value);
+	const f32 temperature = decodeTemperature(temperatureHigh.value, temperatureLow.value);
+	const boolean success = ({ auto _e95_t0 = hasValidChecksum(humidityHigh.value, humidityLow.value, temperatureHigh.value, temperatureLow.value, checksum.value); (_e95_t0 ? isTemperatureInRange(temperature) : _e95_t0); });
 
-	if (success) {
-		return nullable<core_object::Object<_readSensorReturn>>{ false, core_object::Object<_readSensorReturn>(_readSensorReturn{ humidity, temperature }) };
-	}
-	return nullable<core_object::Object<_readSensorReturn>>{ true, core_object::Object<_readSensorReturn>::null() };
+	core_object::Object<SensorReading> reading = core_object::Object<SensorReading>(SensorReading{ success, humidity, temperature });
+	return reading;
 }
 
 }

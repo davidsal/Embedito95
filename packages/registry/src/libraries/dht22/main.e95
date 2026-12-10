@@ -14,6 +14,12 @@ export type Dht22Sensor = {
     getHumidity: () => f32 | null
 }
 
+type SensorReading = {
+    success: boolean
+    humidity: f32
+    temperature: f32
+}
+
 enum Type {
     TEMPERATURE,
     HUMIDITY
@@ -23,6 +29,9 @@ const READ_INTERVAL_MICROS: u32 = 2000000
 const READ_TIMEOUT_MICROS: u32 = 10000
 const BYTE_SCALE: u16 = 256
 const TENTH_DIVISOR: f32 = 10
+const TEMPERATURE_SIGN_FLAG: u8 = 128
+const MINIMUM_TEMPERATURE: f32 = -40.0
+const MAXIMUM_TEMPERATURE: f32 = 80.0
 
 /**
  * Waits for the data line to change from the given level.
@@ -72,11 +81,76 @@ const readByte = (pin: Pin) => {
 }
 
 /**
+ * Decodes a single temperature word, honouring the sign bit in the high byte.
+ * @param temperatureHigh - Raw high byte, whose top bit is the sign flag
+ * @param temperatureLow - Raw low byte
+ * @returns The temperature in degrees Celsius
+ */
+export const decodeTemperature = (temperatureHigh: u8, temperatureLow: u8): f32 => {
+    const isNegative = temperatureHigh >= TEMPERATURE_SIGN_FLAG
+    const magnitudeHigh: u8 = isNegative ? temperatureHigh - TEMPERATURE_SIGN_FLAG : temperatureHigh
+    const magnitude: u16 = (magnitudeHigh as u16) * BYTE_SCALE + (temperatureLow as u16)
+    const celsius: f32 = (magnitude as f32) / TENTH_DIVISOR
+
+    if (isNegative) {
+        return -celsius
+    }
+
+    return celsius
+}
+
+/**
+ * Checks the DHT22 checksum over the four raw data bytes.
+ * @param humidityHigh - Raw humidity high byte
+ * @param humidityLow - Raw humidity low byte
+ * @param temperatureHigh - Raw temperature high byte, including the sign flag
+ * @param temperatureLow - Raw temperature low byte
+ * @param checksum - Checksum byte sent by the sensor
+ * @returns True when the checksum matches
+ */
+export const hasValidChecksum = (humidityHigh: u8, humidityLow: u8, temperatureHigh: u8, temperatureLow: u8, checksum: u8): boolean => {
+    const sum: u16 = (humidityHigh as u16) + (humidityLow as u16) + (temperatureHigh as u16) + (temperatureLow as u16)
+    return sum % BYTE_SCALE == (checksum as u16)
+}
+
+/**
+ * Checks whether a decoded temperature is within the DHT22 physical range.
+ * @param temperature - Temperature in degrees Celsius
+ * @returns True when the temperature is between the minimum and maximum
+ */
+export const isTemperatureInRange = (temperature: f32): boolean => {
+    return temperature >= MINIMUM_TEMPERATURE && temperature <= MAXIMUM_TEMPERATURE
+}
+
+/**
+ * Decodes the humidity word as a percentage.
+ * @param humidityHigh - Raw humidity high byte
+ * @param humidityLow - Raw humidity low byte
+ * @returns The relative humidity as a percentage
+ */
+const decodeHumidity = (humidityHigh: u8, humidityLow: u8): f32 => {
+    return (((humidityHigh as u16) * BYTE_SCALE + (humidityLow as u16)) as f32) / TENTH_DIVISOR
+}
+
+/**
+ * Builds the value returned when a read fails.
+ * @returns A failed reading
+ */
+const makeFailedReading = (): SensorReading => {
+    const reading: SensorReading = {
+        success: false,
+        humidity: 0.0,
+        temperature: 0.0
+    }
+    return reading
+}
+
+/**
  * Performs a full DHT22 read and parses the humidity and temperature values.
  * @param pin - Digital pin the sensor data line is connected to
- * @returns An object with the humidity and temperature, or null on a failed read
+ * @returns A reading flagged with whether the checksum and range were valid
  */
-const readSensor = (pin: Pin) => {
+const readSensor = (pin: Pin): SensorReading => {
     setMode(pin, OUTPUT)
     setDigital(pin, LOW)
     delayMicros(20000)
@@ -84,11 +158,11 @@ const readSensor = (pin: Pin) => {
     delayMicros(50)
 
     if (!waitForLevelChange(pin, LOW)) {
-        return null
+        return makeFailedReading()
     }
 
     if (!waitForLevelChange(pin, HIGH)) {
-        return null
+        return makeFailedReading()
     }
 
     const humidityHigh = readByte(pin)
@@ -98,32 +172,31 @@ const readSensor = (pin: Pin) => {
     const checksum = readByte(pin)
 
     if (humidityHigh == null) {
-        return null
+        return makeFailedReading()
     }
     if (humidityLow == null) {
-        return null
+        return makeFailedReading()
     }
     if (temperatureHigh == null) {
-        return null
+        return makeFailedReading()
     }
     if (temperatureLow == null) {
-        return null
+        return makeFailedReading()
     }
     if (checksum == null) {
-        return null
+        return makeFailedReading()
     }
 
-    const humidity: f32 = (((humidityHigh as u16) * BYTE_SCALE + (humidityLow as u16)) as f32) / TENTH_DIVISOR
-    const temperature: f32 = (((temperatureHigh as u16) * BYTE_SCALE + (temperatureLow as u16)) as f32) / TENTH_DIVISOR
-    const success = (humidityHigh + humidityLow + temperatureHigh + temperatureLow) % BYTE_SCALE == checksum
+    const humidity: f32 = decodeHumidity(humidityHigh, humidityLow)
+    const temperature: f32 = decodeTemperature(temperatureHigh, temperatureLow)
+    const success = hasValidChecksum(humidityHigh, humidityLow, temperatureHigh, temperatureLow, checksum) && isTemperatureInRange(temperature)
 
-    if (success) {
-        return {
-            humidity: humidity,
-            temperature: temperature
-        }
+    const reading: SensorReading = {
+        success: success,
+        humidity: humidity,
+        temperature: temperature
     }
-    return null
+    return reading
 }
 /**
  * Creates a DHT22 sensor bound to the given digital pin.
@@ -139,7 +212,7 @@ export const getSensor = (pin: Pin): Dht22Sensor => {
         if (hasElapsedMicros(lastFetch, READ_INTERVAL_MICROS)) {
             const result = readSensor(pin)
 
-            if (result == null) {
+            if (!result.success) {
                 return null
             }
 
