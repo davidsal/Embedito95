@@ -1,0 +1,10 @@
+# Per-tick allocation contract: the scroll pattern reserves `text` and the
+# eight-column buffer once before the loop and refills it in place with
+# String.getCharacter. After the warmup window, every tick (one emitted analog
+# event) must perform no malloc/realloc/free calls. A regression that rebuilds
+# the buffer/array or slices the string per iteration shows up here even though
+# the live-block count stays stable because the allocation is freed within the
+# same pass.
+perTick 0
+warmup 5
+ticks 100
