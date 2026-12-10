@@ -75,6 +75,7 @@ import {
 	STM32_DOCTOR_UNIT_CHECKS_GROUP,
 	STM32_FIRMWARE_UNIT_CHECKS_GROUP,
 	SUPPORTED_PLATFORMS_UNIT_CHECKS_GROUP,
+	SYSTEM_FREEHEAP_UNIT_CHECKS_GROUP,
 	TEMPLATE_CODEGEN_GUARD_UNIT_CHECKS_GROUP,
 	TEMPLATE_LITERAL_UNIT_CHECKS_GROUP,
 	TEST_SOURCES_DIRECTORY,
@@ -132,6 +133,7 @@ import { runStm32DoctorChecks } from "./stm32-doctor-checks.js";
 import { runStm32FirmwareChecks } from "./stm32-firmware-checks.js";
 import { runStm32ParallelCompileChecks } from "./stm32-parallel-compile-checks.js";
 import { runSupportedPlatformsChecks } from "./supported-platforms-checks.js";
+import { runSystemFreeHeapChecks } from "./system-freeheap-checks.js";
 import { runTemplateCodegenGuardChecks } from "./template-codegen-guard-checks.js";
 import { runTemplateInterpolationChecks } from "./template-interpolation-checks.js";
 import { runTemplateLiteralChecks } from "./template-literal-checks.js";
@@ -270,6 +272,10 @@ export const run = async () => {
 	const coreSurfaceResults = runCoreSurfaceChecks();
 	reportUnitChecks(CORE_SURFACE_UNIT_CHECKS_GROUP, coreSurfaceResults);
 	collectMismatches(coreSurfaceResults, mismatches);
+
+	const systemFreeHeapResults = runSystemFreeHeapChecks();
+	reportUnitChecks(SYSTEM_FREEHEAP_UNIT_CHECKS_GROUP, systemFreeHeapResults);
+	collectMismatches(systemFreeHeapResults, mismatches);
 
 	const toolingResults = await runToolingChecks();
 	reportUnitChecks(TOOLING_UNIT_CHECKS_GROUP, toolingResults);

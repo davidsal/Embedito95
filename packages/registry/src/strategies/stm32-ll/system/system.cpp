@@ -27,8 +27,9 @@ namespace core_system {
 
 _e95_replace_freeHeapType getFreeHeap() {
 	char top;
-	char *stackTop = &top;
-	return stackTop - heapEnd;
+	uintptr_t stackAddress = reinterpret_cast<uintptr_t>(&top);
+	uintptr_t heapAddress = reinterpret_cast<uintptr_t>(heapEnd);
+	return stackAddress > heapAddress ? stackAddress - heapAddress : 0;
 }
 
 }
