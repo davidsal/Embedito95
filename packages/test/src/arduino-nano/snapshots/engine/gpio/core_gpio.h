@@ -48,8 +48,8 @@ typedef enum : u8 {
 	INTERNAL = 3
 } VoltageReference;
 
-inline constexpr u8 _e95_SHIFT_BIT_COUNT = 8;
-inline constexpr u8 _e95_REFERENCE_BIT_MASK = (u8)((1 << REFS0) | (1 << REFS1));
+static const u8 _e95_SHIFT_BIT_COUNT = 8;
+static const u8 _e95_REFERENCE_BIT_MASK = (u8)((1 << REFS0) | (1 << REFS1));
 
 typedef enum : u8 {
 	PIN_0 = 0,

@@ -235,6 +235,7 @@ export const CODEGEN_HERMETIC_TEMP_DIRECTORY_PREFIX =
 export const DOC_GENERATOR_UNIT_CHECKS_GROUP = "doc-generator";
 export const CORE_SURFACE_UNIT_CHECKS_GROUP = "core-surface";
 export const SYSTEM_FREEHEAP_UNIT_CHECKS_GROUP = "system-freeheap";
+export const CPP11_HEADER_UNIT_CHECKS_GROUP = "cpp11-headers";
 export const CLOSURE_FACTORY_UNIT_CHECKS_GROUP = "closure-factory";
 export const CODEGEN_LIBRARY_PROTOTYPE_UNIT_CHECKS_GROUP =
 	"codegen-library-prototype";

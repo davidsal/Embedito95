@@ -37,6 +37,7 @@ import {
 	CONFIG_INCLUDE_UNIT_CHECKS_GROUP,
 	CONSOLE_UNIT_CHECKS_GROUP,
 	CORE_SURFACE_UNIT_CHECKS_GROUP,
+	CPP11_HEADER_UNIT_CHECKS_GROUP,
 	CYCLES_FLAG_UNIT_CHECKS_GROUP,
 	DOC_GENERATOR_UNIT_CHECKS_GROUP,
 	ENTRY_POINT_UNIT_CHECKS_GROUP,
@@ -88,6 +89,7 @@ import {
 	WORD_SIZE_UNIT_CHECKS_GROUP,
 } from "./constants.js";
 import { runCoreSurfaceChecks } from "./core-surface-checks.js";
+import { runCpp11HeaderChecks } from "./cpp11-header-checks.js";
 import { runCubeIdeChecks } from "./cubeide-checks.js";
 import { runCyclesFlagChecks } from "./cycles-flag-checks.js";
 import { runDocGeneratorChecks } from "./doc-generator-checks.js";
@@ -276,6 +278,10 @@ export const run = async () => {
 	const systemFreeHeapResults = runSystemFreeHeapChecks();
 	reportUnitChecks(SYSTEM_FREEHEAP_UNIT_CHECKS_GROUP, systemFreeHeapResults);
 	collectMismatches(systemFreeHeapResults, mismatches);
+
+	const cpp11HeaderResults = runCpp11HeaderChecks();
+	reportUnitChecks(CPP11_HEADER_UNIT_CHECKS_GROUP, cpp11HeaderResults);
+	collectMismatches(cpp11HeaderResults, mismatches);
 
 	const toolingResults = await runToolingChecks();
 	reportUnitChecks(TOOLING_UNIT_CHECKS_GROUP, toolingResults);

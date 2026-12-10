@@ -1,10 +1,14 @@
 import { loadTemplates } from "../../shared/templates.js";
 import { renderArtifactInclude } from "../profile.js";
 
-const { TEMPLATE, COMMON_SOURCE } = loadTemplates(import.meta, {
-	TEMPLATE: "i2c.h",
-	COMMON_SOURCE: "../../shared/i2c/i2c_common.inc",
-});
+const { TEMPLATE, SOURCE_TEMPLATE, COMMON_SOURCE } = loadTemplates(
+	import.meta,
+	{
+		TEMPLATE: "i2c.h",
+		SOURCE_TEMPLATE: "i2c.cpp",
+		COMMON_SOURCE: "../../shared/i2c/i2c_common.inc",
+	},
+);
 
 import { resolveEnumMember } from "../../shared/i2c/common.js";
 
@@ -54,10 +58,15 @@ const generateSupport = (platform) => {
 	).replace("_e95_replace_i2cSupport", support);
 };
 
+const generateSource = () => {
+	return SOURCE_TEMPLATE;
+};
+
 export const definition = {
 	name: "arduino",
 	dependencies: ["type"],
 	resolveEnumMember,
 	renderInclude,
 	generateSupport,
+	generateSource,
 };

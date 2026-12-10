@@ -59,7 +59,7 @@ namespace i2c_detail {
 // The platform registers one C callback per bus, but the callback receives no
 // bus argument. Only one bus can listen as a slave at a time, so the most
 // recently configured bus owns the dispatch.
-inline I2CBusBody *activeSlaveBody = nullptr;
+extern I2CBusBody *activeSlaveBody;
 
 inline void dispatchReceive(int count) {
 	(void)count;
