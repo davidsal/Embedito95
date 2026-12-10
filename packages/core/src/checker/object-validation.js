@@ -26,6 +26,7 @@ import {
 	isNullableType,
 	isNullLiteralNode,
 	isNumericType,
+	splitUnionTypes,
 	TYPE_RANGES,
 } from "./types.js";
 
@@ -147,7 +148,21 @@ export const isTypeAssignableTo = (
 	if (!expectedType || !actualType || actualType === UNRESOLVED_TYPE) {
 		return true;
 	}
+	// An arbitrary union is normally accepted as a destination (the checker does
+	// not model member-by-member conversion for it). But an array and a
+	// non-array are never interchangeable, even when the destination is a union:
+	// `Array<u8>` cannot flow into `string | char | u8 | ...`. Only accept the
+	// pair when both sides (or neither) carry an array member.
 	if (isArbitraryUnionType(expectedType)) {
+		const expectedHasArray = splitUnionTypes(expectedType).some((member) => {
+			return Boolean(parseArrayType(getNonNullableType(member)));
+		});
+		const actualHasArray = splitUnionTypes(actualType).some((member) => {
+			return Boolean(parseArrayType(getNonNullableType(member)));
+		});
+		if (expectedHasArray !== actualHasArray) {
+			return false;
+		}
 		return true;
 	}
 	if (expectedType === actualType) {
@@ -583,6 +598,39 @@ export const validateArrayLiteralElements = (
 			continue;
 		}
 
+		// A literal object/array element that does not fit the element type is
+		// rejected here: for a scalar element type (`u8[]`) the object is not a
+		// nominal type and the nested array is not an array type, so emitting the
+		// C++ element directly would not compile. Nominal object elements were
+		// handled above and nested arrays were handled by the `nestedArray` branch.
+		if (
+			element?.type === AST_NODE.arrayLiteral ||
+			element?.type === AST_NODE.objectLiteral
+		) {
+			if (element.type === AST_NODE.arrayLiteral) {
+				errors.push(
+					makeDiagnostic({
+						code: ERROR_CODE.arrayLiteralRequiresArrayType,
+						params: { type: elementType },
+						location: element.loc,
+					}),
+				);
+			} else {
+				errors.push(
+					makeDiagnostic({
+						code: ERROR_CODE.assignmentTypeMismatch,
+						params: {
+							name: name ?? elementType,
+							type: elementType,
+							rhsType: "object",
+						},
+						location: element.loc,
+					}),
+				);
+			}
+			continue;
+		}
+
 		if (FLOAT_TYPES.has(elementType)) {
 			errors.push(...collectFloatRangeErrors(elementType, element));
 		}
@@ -963,7 +1011,20 @@ export const validateObjectAssignment = (
 		// element type.
 		const expectedArray = parseArrayType(nonNullableExpectedType);
 
-		if (expectedArray && property.value?.type === AST_NODE.arrayLiteral) {
+		if (property.value?.type === AST_NODE.arrayLiteral) {
+			// The field annotation always wins: an array literal only fits an
+			// array field. A scalar/union field must reject it instead of silently
+			// ignoring the annotation and emitting an `Array<...>`.
+			if (!expectedArray) {
+				errors.push(
+					makeDiagnostic({
+						code: ERROR_CODE.arrayLiteralRequiresArrayType,
+						params: { type: expectedType },
+						location: property.value?.loc ?? property.loc,
+					}),
+				);
+				continue;
+			}
 			validateArrayLiteralElements(
 				property.value,
 				expectedArray.elementType,

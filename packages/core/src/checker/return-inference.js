@@ -1,5 +1,6 @@
 import { evaluateConstant } from "../const-eval.js";
 import { AST_NODE, DATA_TYPE } from "../constants.js";
+import { inferArrayElementType } from "./arrays.js";
 import { inferObjectFields } from "./expression-objects.js";
 import { getNarrowingKey } from "./narrowing.js";
 import { resolveNarrowedType } from "./narrowing-regions.js";
@@ -55,7 +56,7 @@ const mergeReturnTypes = (types) => {
 	return { type: result };
 };
 
-const resolveReturnArgumentType = (
+export const resolveReturnArgumentType = (
 	node,
 	resolveNameType,
 	resolveCallType,
@@ -132,6 +133,17 @@ const resolveReturnArgumentType = (
 				resolveImportedFunction,
 				narrowingRegions,
 			);
+		case AST_NODE.arrayLiteral: {
+			const elementType = inferArrayElementType(
+				ast,
+				node.elements,
+				resolveNameType,
+				null,
+				null,
+				false,
+			);
+			return elementType ? `${elementType}[]` : null;
+		}
 		case AST_NODE.unaryExpression: {
 			const operand = resolveReturnArgumentType(
 				node.argument,
@@ -265,7 +277,11 @@ const collectReturnTypes = (
 				resolveImportedFunction,
 				narrowingRegions,
 			);
-			if (type) {
+			// Every returned value is collected, even when its merged type is not
+			// inferable (an empty `[]` or a ternary whose branches disagree): the
+			// return pass validates array literals contextually against the
+			// declared annotation and must still see those expressions.
+			if (type || current.argument) {
 				returns.push({
 					type,
 					value: ast ? evaluateConstant(ast, current.argument) : null,

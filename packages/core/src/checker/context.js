@@ -36,6 +36,7 @@ import {
 	isNumericType,
 	TYPE_RANGES,
 	unwrapParentheses,
+	unwrapParenthesesAndCasts,
 } from "./types.js";
 
 // Names bound by an enclosing function/block: every scope except the module-level
@@ -156,17 +157,38 @@ export const buildCheckContext = ({
 		allowContextualFloatTruncation = false,
 		functionSignatureOwnedByFieldPass = false,
 	) => {
-		if (isArbitraryUnionType(targetType)) {
-			return;
-		}
 		// An array literal is contextually typed by the declared element type, so
 		// its elements must be validated against it. This is what rejects a shape
 		// value (`[{ … }]`, `[shape]`, `[makeShape()]`) assigned to `Reading[]`
 		// instead of emitting `Array<Object<Reading>>` from a shape.
 		const targetArray = parseArrayType(getNonNullableType(targetType));
-		if (targetArray && rhsNode?.type === AST_NODE.arrayLiteral) {
+		// Parentheses and casts are transparent here: `const x: u8 = ([])` and
+		// `const x: u8 = [] as u8` still assign an array literal to a scalar. The
+		// cast target does not validate the origin, so the literal inside it is the
+		// real source against the declared annotation.
+		const arrayLiteralSource = unwrapParenthesesAndCasts(rhsNode);
+		// The annotation always wins: an array literal can only be stored in an
+		// array destination. When the annotation is a scalar, a union or anything
+		// else that is not an array, the literal would previously be silently
+		// accepted (the checker skipped it because it has no standalone type) and
+		// codegen would invent an `Array<...>` that ignored the annotation. Reject
+		// it at the literal's location instead, including union destinations.
+		if (arrayLiteralSource?.type === AST_NODE.arrayLiteral && !targetArray) {
+			errors.push(
+				makeDiagnostic({
+					code: ERROR_CODE.arrayLiteralRequiresArrayType,
+					params: { type: targetType },
+					location: arrayLiteralSource.loc ?? location,
+				}),
+			);
+			return;
+		}
+		if (isArbitraryUnionType(targetType)) {
+			return;
+		}
+		if (targetArray && arrayLiteralSource?.type === AST_NODE.arrayLiteral) {
 			validateArrayLiteralElements(
-				rhsNode,
+				arrayLiteralSource,
 				targetArray.elementType,
 				objectTypes,
 				resolveVariableNameType,

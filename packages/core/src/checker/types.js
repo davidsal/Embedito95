@@ -141,6 +141,18 @@ export const unwrapParentheses = (node) => {
 	return node;
 };
 
+// Parentheses and casts are transparent when locating the source expression of
+// a value: `([] as u8)` still originates from an array literal. The cast target
+// does not turn the operand into a different kind of value for this purpose, so
+// the array literal inside the cast is the real source to validate.
+export const unwrapParenthesesAndCasts = (node) => {
+	let current = unwrapParentheses(node);
+	while (current?.type === AST_NODE.asExpression) {
+		current = unwrapParentheses(current.expression);
+	}
+	return current;
+};
+
 export const unwrapToIdentifier = (node) => {
 	node = unwrapParentheses(node);
 	return node?.type === AST_NODE.identifier ? node : null;

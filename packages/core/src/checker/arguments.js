@@ -1,7 +1,11 @@
 import { AST_NODE, ERROR_CODE } from "../constants.js";
 import { makeDiagnostic } from "../errors.js";
 import { checkAllowedArgumentValue } from "./allowed-values.js";
-import { parseArrayElementType, parseArrayType } from "./arrays.js";
+import {
+	inferArrayElementType,
+	parseArrayElementType,
+	parseArrayType,
+} from "./arrays.js";
 import { getNarrowingKey } from "./narrowing.js";
 import { resolveNarrowedType } from "./narrowing-regions.js";
 import {
@@ -13,13 +17,18 @@ import {
 	isTypeAssignableTo,
 	validateArrayLiteralElements,
 } from "./object-validation.js";
-import { inferLiteralType, resolveLiteralDataType } from "./type-resolution.js";
+import {
+	inferLiteralType,
+	resolveLiteralDataType,
+	resolveWordDataType,
+} from "./type-resolution.js";
 import {
 	getNonNullableType,
 	isNullableType,
 	isNumericType,
 	splitUnionTypes,
 	TYPE_RANGES,
+	unwrapParenthesesAndCasts,
 } from "./types.js";
 
 // Resolves the element type of an argument that is an array: a plain
@@ -54,6 +63,24 @@ const resolveArrayArgumentType = (
 	return resolveExpressionType?.(argument) ?? null;
 };
 
+// Infers the array type of an array-literal argument using the same context the
+// checker already carries (AST + target word size), so the diagnostic reports a
+// concrete element type when it can (`[1]` -> `i32[]`) instead of just "array".
+const resolveArrayLiteralArgumentType = (argument, context) => {
+	if (!context?.wordSize) {
+		return "array";
+	}
+	const elementType = inferArrayElementType(
+		context.ast ?? null,
+		argument.elements,
+		context.resolveNameType ?? null,
+		resolveWordDataType(context.wordSize),
+		null,
+		true,
+	);
+	return elementType ? `${elementType}[]` : "array";
+};
+
 // Array parameters are invariant: `Array<T>` and `Array<U>` are distinct C++
 // types with no implicit conversion. The check delegates to the single
 // assignability predicate (`isTypeAssignableTo`) so method/array-literal
@@ -70,8 +97,40 @@ export const checkArrayArgument = (
 	arrayLiteralContext = null,
 ) => {
 	const paramArray = parseArrayType(param.type);
+	// Parentheses and casts are transparent for locating an array-literal
+	// argument: `take(([]))` and `take([] as u8)` still pass an array literal to
+	// a scalar parameter, and the cast target does not validate the origin.
+	const arrayLiteralSource = unwrapParenthesesAndCasts(argument);
 
 	if (!paramArray) {
+		// An array-valued argument never fits a non-array parameter, even when the
+		// parameter is a large union (`sendLine(columns)` with `Array<u8>` against
+		// the scalar union): the two C++ types are not interchangeable.
+		const nonArrayParam = !parseArrayType(getNonNullableType(param.type));
+		if (nonArrayParam && arrayLiteralSource?.type === AST_NODE.arrayLiteral) {
+			const actualType = resolveArrayLiteralArgumentType(
+				arrayLiteralSource,
+				arrayLiteralContext,
+			);
+			pushResolvedArgumentMismatch(
+				errors,
+				arrayLiteralSource,
+				param,
+				actualType,
+			);
+			return true;
+		}
+		const argumentType = nonArrayParam
+			? resolveArrayArgumentType(
+					argument,
+					resolveVariableTypeAt,
+					resolveExpressionType,
+				)
+			: null;
+		if (argumentType && parseArrayType(getNonNullableType(argumentType))) {
+			pushResolvedArgumentMismatch(errors, argument, param, argumentType);
+			return true;
+		}
 		return false;
 	}
 
@@ -82,9 +141,12 @@ export const checkArrayArgument = (
 	// integer literals widen to the word type and a numeric conversion is
 	// accepted. The context is optional so callers that lack the declaration
 	// machinery keep the previous behavior.
-	if (argument?.type === AST_NODE.arrayLiteral && arrayLiteralContext) {
+	if (
+		arrayLiteralSource?.type === AST_NODE.arrayLiteral &&
+		arrayLiteralContext
+	) {
 		validateArrayLiteralElements(
-			argument,
+			arrayLiteralSource,
 			paramArray.elementType,
 			arrayLiteralContext.objectTypes,
 			arrayLiteralContext.resolveNameType,
