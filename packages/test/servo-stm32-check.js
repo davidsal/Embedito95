@@ -17,7 +17,6 @@ import {
 	COMPILER_OVERRIDE_ENVIRONMENT_KEY,
 	findFirmwareRoot,
 	findStm32Compiler,
-	PLATFORMIO_FRAMEWORK_DIRECTORY,
 	STM32_SNAPSHOT_DIRECTORY,
 } from "./stm32-toolchain.js";
 
@@ -37,7 +36,7 @@ if (!compiler) {
 	console.log(
 		configuredCompiler
 			? `SKIP servo stm32 check: ${COMPILER_OVERRIDE_ENVIRONMENT_KEY}=${configuredCompiler} is not an executable file`
-			: `SKIP servo stm32 check: ${ARM_COMPILER_NAME} not found in PATH, the PlatformIO toolchain or the STM32CubeIDE toolchain`,
+			: `SKIP servo stm32 check: ${ARM_COMPILER_NAME} not found in PATH or the STM32CubeIDE toolchain`,
 	);
 	process.exit(0);
 }
@@ -46,7 +45,7 @@ const firmwareRoot = findFirmwareRoot();
 
 if (!firmwareRoot) {
 	console.log(
-		`SKIP servo stm32 check: CMSIS/LL headers not found in ${PLATFORMIO_FRAMEWORK_DIRECTORY} or the embedito95 firmware cache`,
+		"SKIP servo stm32 check: CMSIS/LL headers not found in the embedito95 firmware cache",
 	);
 	process.exit(0);
 }

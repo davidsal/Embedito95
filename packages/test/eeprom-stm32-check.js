@@ -45,7 +45,7 @@ if (!compiler) {
 	console.log(
 		configuredCompiler
 			? `SKIP eeprom stm32 check: ${COMPILER_OVERRIDE_ENVIRONMENT_KEY}=${configuredCompiler} is not an executable file`
-			: `SKIP eeprom stm32 check: ${ARM_COMPILER_NAME} not found in PATH, the PlatformIO toolchain or the STM32CubeIDE toolchain`,
+			: `SKIP eeprom stm32 check: ${ARM_COMPILER_NAME} not found in PATH or the STM32CubeIDE toolchain`,
 	);
 	process.exit(0);
 }

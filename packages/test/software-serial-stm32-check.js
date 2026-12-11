@@ -44,7 +44,7 @@ if (!compiler) {
 	console.log(
 		configuredCompiler
 			? `SKIP software-serial stm32 check: ${COMPILER_OVERRIDE_ENVIRONMENT_KEY}=${configuredCompiler} is not an executable file`
-			: `SKIP software-serial stm32 check: ${ARM_COMPILER_NAME} not found in PATH, the PlatformIO toolchain or the STM32CubeIDE toolchain`,
+			: `SKIP software-serial stm32 check: ${ARM_COMPILER_NAME} not found in PATH or the STM32CubeIDE toolchain`,
 	);
 	process.exit(0);
 }

@@ -257,6 +257,7 @@ export const REGISTRY_STM32_PARALLEL_COMPILE_UNIT_CHECKS_GROUP =
 export const STM32_FIRMWARE_UNIT_CHECKS_GROUP = "stm32-firmware";
 export const STM32_CUBEIDE_UNIT_CHECKS_GROUP = "stm32-cubeide";
 export const STM32_DOCTOR_UNIT_CHECKS_GROUP = "stm32-doctor";
+export const STM32_TOOLCHAIN_UNIT_CHECKS_GROUP = "stm32-toolchain";
 export const REGISTRY_INT_TYPE_PARITY_UNIT_CHECKS_GROUP =
 	"registry-int-type-parity";
 export const LINT_POLICY_UNIT_CHECKS_GROUP = "lint-policy";

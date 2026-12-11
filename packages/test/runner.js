@@ -76,6 +76,7 @@ import {
 	STM32_CUBEIDE_UNIT_CHECKS_GROUP,
 	STM32_DOCTOR_UNIT_CHECKS_GROUP,
 	STM32_FIRMWARE_UNIT_CHECKS_GROUP,
+	STM32_TOOLCHAIN_UNIT_CHECKS_GROUP,
 	SUPPORTED_PLATFORMS_UNIT_CHECKS_GROUP,
 	SYSTEM_FREEHEAP_UNIT_CHECKS_GROUP,
 	TEMPLATE_CODEGEN_GUARD_UNIT_CHECKS_GROUP,
@@ -136,6 +137,7 @@ import { listFormatterSnapshots } from "./src/formatter/generate-formatter-snaps
 import { runStm32DoctorChecks } from "./stm32-doctor-checks.js";
 import { runStm32FirmwareChecks } from "./stm32-firmware-checks.js";
 import { runStm32ParallelCompileChecks } from "./stm32-parallel-compile-checks.js";
+import { runStm32ToolchainChecks } from "./stm32-toolchain-checks.js";
 import { runSupportedPlatformsChecks } from "./supported-platforms-checks.js";
 import { runSystemFreeHeapChecks } from "./system-freeheap-checks.js";
 import { runTemplateCodegenGuardChecks } from "./template-codegen-guard-checks.js";
@@ -519,6 +521,10 @@ export const run = async () => {
 	const stm32DoctorResults = await runStm32DoctorChecks();
 	reportUnitChecks(STM32_DOCTOR_UNIT_CHECKS_GROUP, stm32DoctorResults);
 	collectMismatches(stm32DoctorResults, mismatches);
+
+	const stm32ToolchainResults = runStm32ToolchainChecks();
+	reportUnitChecks(STM32_TOOLCHAIN_UNIT_CHECKS_GROUP, stm32ToolchainResults);
+	collectMismatches(stm32ToolchainResults, mismatches);
 
 	const supportedPlatformsResults = await runSupportedPlatformsChecks();
 	reportUnitChecks(
