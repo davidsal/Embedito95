@@ -15,6 +15,17 @@ namespace core_i2c {
 #define _e95_replace_i2cSupport
 #include "packages/registry/src/strategies/arduino/i2c/i2c.h"
 
+// `i2c.h` declares the single slave-dispatch slot as `extern`; its only
+// definition lives in `i2c.cpp`, which pulls the real `<Arduino.h>`/`<Wire.h>`
+// and is not part of the host build. Provide that one definition here so the
+// header's inline dispatch helpers link against the host `TwoWire` stand-in
+// (this test is a single translation unit, so there is no duplicate symbol).
+namespace core_i2c {
+namespace i2c_detail {
+I2CBusBody *activeSlaveBody = nullptr;
+} // namespace i2c_detail
+} // namespace core_i2c
+
 static int failures = 0;
 
 #define CHECK(condition)                                                         \

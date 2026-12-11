@@ -1,0 +1,72 @@
+import { Pin, PinMode, setMode, setAnalog } from '@embedito95/gpio'
+import { sleep } from '@embedito95/async'
+
+// Per-tick allocation regression scenario: this mirrors the multitask scroll
+// pattern. `text` and the eight-column buffer are reserved once before the
+// loop; `buildTextColumns` refills the buffer in place and reads characters
+// with String.getCharacter (no per-iteration substring). The per-tick sidecar
+// asserts the loop performs no malloc/realloc/free calls per iteration.
+const COLUMN_COUNT = 8
+const TEXT_ADVANCE = 6
+const TICK_INTERVAL = 10
+const TEXT_LENGTH = 11
+const TEXT_CYCLE = TEXT_LENGTH * TEXT_ADVANCE
+const NO_VALUE = 0
+const GLYPH_WIDTH = 5
+const CHECKSUM_PIN = Pin.3
+
+const buildTextColumns = (offset: u16, text: string, columns: u8[]) => {
+    const length = text.length()
+
+    for (let col: u8 = 0; col < COLUMN_COUNT; col += 1) {
+        const position = offset + col
+        const charIndex = (position / TEXT_ADVANCE) % length
+        const columnIndex = position % TEXT_ADVANCE
+        let value: u8 = NO_VALUE
+
+        if (columnIndex < GLYPH_WIDTH) {
+            value = text.getCharacter(charIndex) as u8
+        }
+
+        columns[col] = value
+    }
+}
+
+const drawColumns = (columns: u8[]) => {
+    let checksum: u8 = 0
+
+    for (let col: u8 = 0; col < COLUMN_COUNT; col += 1) {
+        checksum = checksum + columns[col]
+    }
+
+    setAnalog(CHECKSUM_PIN, checksum)
+}
+
+const animateMatrix = async () => {
+    let offset = 0
+    const text = "Embedito95 "
+    const columns: u8[] = [0, 0, 0, 0, 0, 0, 0, 0]
+
+    while (true) {
+        buildTextColumns(offset, text, columns)
+        drawColumns(columns)
+        offset = offset + 1
+
+        if (offset >= TEXT_CYCLE) {
+            offset = 0
+        }
+
+        await sleep(TICK_INTERVAL)
+    }
+}
+
+const setup = () => {
+    setMode(CHECKSUM_PIN, PinMode.OUTPUT)
+}
+
+const main = () => {
+    setup()
+    animateMatrix()
+}
+
+main()

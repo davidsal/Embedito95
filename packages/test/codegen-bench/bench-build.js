@@ -29,6 +29,8 @@ import {
 	COMPILER,
 	CPP_STANDARD_ARGUMENT,
 	INCLUDE_ARGUMENT,
+	listFilesByExtension,
+	listHostCoreSources,
 	OUTPUT_ARGUMENT,
 	TESTER_PLATFORM_NAME,
 } from "../runner-harness.js";
@@ -51,26 +53,12 @@ const MODULE_HEADER_EXTENSION = ".h";
 const CPP_LANGUAGE = "c++";
 const NO_LANGUAGE = "none";
 const LANGUAGE_ARGUMENT = "-x";
-const TYPE_DIRECTORY_NAME = "type";
 const PROJECT_DIRECTORY_NAME = "bench-project";
 // The host bench measures scheduler CPU cost, not flash size, so it is built
 // optimized. `-O2` is chosen over `-Os`: `-Os` trades speed for size (the AVR
 // target concern), which would distort the host timing. This flag is host-only;
 // AVR codegen/flags are unchanged.
 const HOST_OPTIMIZATION_ARGUMENT = "-O2";
-
-const listFilesByExtension = (directory, extension) => {
-	const results = [];
-	for (const entry of readdirSync(directory, { withFileTypes: true })) {
-		const filePath = join(directory, entry.name);
-		if (entry.isDirectory()) {
-			results.push(...listFilesByExtension(filePath, extension));
-		} else if (entry.name.endsWith(extension)) {
-			results.push(filePath);
-		}
-	}
-	return results;
-};
 
 const listCoreIncludeDirectories = (projectDirectory) => {
 	const coreDirectory = join(projectDirectory, CORE_LIBRARIES_DIRECTORY_NAME);
@@ -119,18 +107,6 @@ const collectModuleSources = (buildDirectory) => {
 			return dirname(file);
 		}),
 	};
-};
-
-const collectCoreSources = (projectDirectory) => {
-	const coreTypeDirectory = join(
-		projectDirectory,
-		CORE_LIBRARIES_DIRECTORY_NAME,
-		TYPE_DIRECTORY_NAME,
-		BUILD_DIRECTORY_NAME,
-	);
-	return existsSync(coreTypeDirectory)
-		? listFilesByExtension(coreTypeDirectory, MODULE_SOURCE_EXTENSION)
-		: [];
 };
 
 const writeEntrySource = (projectDirectory, scenarioPath) => {
@@ -193,7 +169,7 @@ export const collectHostFixture = (projectDirectory, buildDirectory) => {
 		translationUnitPath: join(buildDirectory, translationUnit),
 		moduleSources,
 		moduleIncludeDirectories,
-		coreSources: collectCoreSources(projectDirectory),
+		coreSources: listHostCoreSources(projectDirectory),
 	};
 };
 

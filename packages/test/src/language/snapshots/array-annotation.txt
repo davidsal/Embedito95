@@ -1,0 +1,184 @@
+// An array literal only fits an array annotation. When the destination is
+// not an array (scalar, union, object field, member, argument or return) the
+// checker reports error.arrayLiteralRequiresArrayType /
+// error.argumentTypeMismatch instead of silently ignoring the annotation.
+// const u8 annotated with an array literal -> error
+diagnostics:
+- error error.arrayLiteralRequiresArrayType @ 1:15: An array literal needs an array type annotation, but 'u8' is not an array type. Previously the annotation was ignored.
+
+// let i8 annotated with a non-empty array literal -> error
+diagnostics:
+- warning error.preferConst @ 1:5: 'b' is declared with 'let' but is never reassigned. Prefer 'const'.
+- error error.arrayLiteralRequiresArrayType @ 1:13: An array literal needs an array type annotation, but 'i8' is not an array type. Previously the annotation was ignored.
+
+// const string annotated with an array literal -> error
+diagnostics:
+- error error.arrayLiteralRequiresArrayType @ 1:19: An array literal needs an array type annotation, but 'string' is not an array type. Previously the annotation was ignored.
+
+// nullable scalar annotation given an array literal -> error
+diagnostics:
+- error error.arrayLiteralRequiresArrayType @ 1:22: An array literal needs an array type annotation, but 'u8 | null' is not an array type. Previously the annotation was ignored.
+
+// object field i16 given an array literal -> error
+diagnostics:
+- error error.arrayLiteralRequiresArrayType @ 4:27: An array literal needs an array type annotation, but 'i16' is not an array type. Previously the annotation was ignored.
+
+// member assignment i16 given an array literal -> error
+diagnostics:
+- error error.arrayLiteralRequiresArrayType @ 6:17: An array literal needs an array type annotation, but 'i16' is not an array type. Previously the annotation was ignored.
+
+// return annotation u8 given an array literal -> error
+diagnostics:
+- error error.arrayLiteralRequiresArrayType @ 2:12: An array literal needs an array type annotation, but 'u8' is not an array type. Previously the annotation was ignored.
+
+// array argument to a scalar union method parameter -> error
+diagnostics:
+- error error.arbitraryUnion @ 2:22: Union type 'string | char | u8 | i8 | u16 | i16 | u32 | i32 | u64 | i64 | f32 | f64' is not supported: only 'T | null' is allowed.
+- error error.argumentTypeMismatch @ 5:19: Argument 'data' expects type 'string | char | u8 | i8 | u16 | i16 | u32 | i32 | u64 | i64 | f32 | f64' but 'columns' is 'u8[]'
+
+// array argument to a plain scalar union parameter -> error
+diagnostics:
+- error error.arbitraryUnion @ 1:21: Union type 'string | u8' is not supported: only 'T | null' is allowed.
+- error error.argumentTypeMismatch @ 3:10: Argument 'data' expects type 'string | u8' but 'columns' is 'u8[]'
+
+// array literal argument to a scalar parameter -> error
+diagnostics:
+- error error.argumentTypeMismatch @ 3:10: Argument 'data' expects type 'u8' but '[1, 2]' is 'i32[]'
+
+// empty array literal argument to a scalar union method -> error
+diagnostics:
+- error error.arbitraryUnion @ 2:22: Union type 'string | char | u8 | i8 | u16 | i16 | u32 | i32 | u64 | i64 | f32 | f64' is not supported: only 'T | null' is allowed.
+- error error.argumentTypeMismatch @ 5:19: Argument 'data' expects type 'string | char | u8 | i8 | u16 | i16 | u32 | i32 | u64 | i64 | f32 | f64' but '[]' is 'array'
+
+// empty array return against a scalar annotation -> error
+diagnostics:
+- error error.arrayLiteralRequiresArrayType @ 2:12: An array literal needs an array type annotation, but 'u8' is not an array type. Previously the annotation was ignored.
+
+// empty array return against a struct annotation -> error
+diagnostics:
+- error error.arrayLiteralRequiresArrayType @ 6:12: An array literal needs an array type annotation, but 'Point' is not an array type. Previously the annotation was ignored.
+
+// invalid literal in a ternary array return -> error
+diagnostics:
+- error error.valueOutOfRange @ 2:26: Value 'a' overflows type 'u8' (0..255) in 'make'
+
+// object literal element in a u8[] -> error
+diagnostics:
+- error error.assignmentTypeMismatch @ 1:23: Cannot assign 'object' value to 'values' of type 'u8'.
+
+// nested array literal element in a u8[] return -> error
+diagnostics:
+- error error.arrayLiteralRequiresArrayType @ 2:13: An array literal needs an array type annotation, but 'u8' is not an array type. Previously the annotation was ignored.
+
+// object literal element in a u8[] argument -> error
+diagnostics:
+- error error.assignmentTypeMismatch @ 3:16: Cannot assign 'object' value to 'data' of type 'u8'.
+
+// parenthesized array literal in a scalar declaration -> error
+diagnostics:
+- error error.arrayLiteralRequiresArrayType @ 1:16: An array literal needs an array type annotation, but 'u8' is not an array type. Previously the annotation was ignored.
+
+// cast array literal in a scalar declaration -> error
+diagnostics:
+- error error.arrayLiteralRequiresArrayType @ 1:15: An array literal needs an array type annotation, but 'u8' is not an array type. Previously the annotation was ignored.
+
+// parenthesized non-empty array in a scalar declaration -> error
+diagnostics:
+- error error.arrayLiteralRequiresArrayType @ 1:16: An array literal needs an array type annotation, but 'u8' is not an array type. Previously the annotation was ignored.
+
+// cast array literal argument to a scalar parameter -> error
+diagnostics:
+- error error.argumentTypeMismatch @ 3:10: Argument 'value' expects type 'u8' but '[]' is 'array'
+
+// parenthesized array literal argument to a scalar parameter -> error
+diagnostics:
+- error error.argumentTypeMismatch @ 3:11: Argument 'value' expects type 'u8' but '[]' is 'array'
+
+// parenthesized cast array literal argument to a scalar parameter -> error
+diagnostics:
+- error error.argumentTypeMismatch @ 3:11: Argument 'value' expects type 'u8' but '[]' is 'array'
+
+// parenthesized array return against a scalar annotation -> error
+diagnostics:
+- error error.arrayLiteralRequiresArrayType @ 2:13: An array literal needs an array type annotation, but 'u8' is not an array type. Previously the annotation was ignored.
+
+// ternary array return against a scalar annotation -> error
+diagnostics:
+- error error.arrayLiteralRequiresArrayType @ 2:19: An array literal needs an array type annotation, but 'u8' is not an array type. Previously the annotation was ignored.
+- error error.arrayLiteralRequiresArrayType @ 2:24: An array literal needs an array type annotation, but 'u8' is not an array type. Previously the annotation was ignored.
+
+// cast array return against a scalar annotation -> error
+diagnostics:
+- error error.arrayLiteralRequiresArrayType @ 2:12: An array literal needs an array type annotation, but 'u8' is not an array type. Previously the annotation was ignored.
+
+// empty array annotated as u8[] -> ok
+diagnostics:
+- none
+
+// empty array annotated as nullable u8[] -> ok
+diagnostics:
+- none
+
+// non-empty array annotated as u8[] -> ok
+diagnostics:
+- none
+
+// for loop array declaration annotated as u8[] -> ok
+diagnostics:
+- none
+
+// array of structs annotated as Point[] -> ok
+diagnostics:
+- none
+
+// nested array annotated as u8[][] -> ok
+diagnostics:
+- none
+
+// object literal for a scalar field stays accepted -> ok
+diagnostics:
+- none
+
+// return literal annotated as u8[] -> ok
+diagnostics:
+- none
+
+// return literal annotated as i16[] -> ok
+diagnostics:
+- none
+
+// return literal annotated as f64[] -> ok
+diagnostics:
+- none
+
+// return struct literal annotated as Point[] -> ok
+diagnostics:
+- none
+
+// return string literal annotated as string[] -> ok
+diagnostics:
+- none
+
+// empty array return annotated as u8[] -> ok
+diagnostics:
+- none
+
+// ternary array return annotated as u8[] -> ok
+diagnostics:
+- none
+
+// parenthesized array return annotated as u8[] -> ok
+diagnostics:
+- none
+
+// multi-branch array returns annotated as u8[] -> ok
+diagnostics:
+- none
+
+// variable and literal array returns annotated as u8[] -> ok
+diagnostics:
+- none
+
+// for header array declaration annotated as u8[] -> ok
+diagnostics:
+- none

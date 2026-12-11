@@ -13,8 +13,6 @@ import {
 	COMPILER_OVERRIDE_ENVIRONMENT_KEY,
 	findFirmwareRoot,
 	findStm32Compiler,
-	PLATFORMIO_FRAMEWORK_DIRECTORY,
-	PLATFORMIO_TOOLCHAIN_DIRECTORY,
 	STM32_SNAPSHOT_DIRECTORY,
 } from "./stm32-toolchain.js";
 
@@ -67,7 +65,7 @@ if (!compiler) {
 	console.log(
 		configuredCompiler
 			? `SKIP stm32 syntax check: ${COMPILER_OVERRIDE_ENVIRONMENT_KEY}=${configuredCompiler} is not an executable file`
-			: `SKIP stm32 syntax check: ${ARM_COMPILER_NAME} not found in PATH, ${PLATFORMIO_TOOLCHAIN_DIRECTORY} or the STM32CubeIDE toolchain`,
+			: `SKIP stm32 syntax check: ${ARM_COMPILER_NAME} not found in PATH or the STM32CubeIDE toolchain`,
 	);
 	process.exit(0);
 }
@@ -76,7 +74,7 @@ const firmwareRoot = findFirmwareRoot();
 
 if (!firmwareRoot) {
 	console.log(
-		`SKIP stm32 syntax check: CMSIS/LL headers not found in ${PLATFORMIO_FRAMEWORK_DIRECTORY} or the embedito95 firmware cache`,
+		"SKIP stm32 syntax check: CMSIS/LL headers not found in the embedito95 firmware cache",
 	);
 	process.exit(0);
 }

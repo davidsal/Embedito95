@@ -2209,8 +2209,168 @@ const checkNarrowingCallMutationLspDiagnostic = () => {
 	);
 };
 
+const ARRAY_ANNOTATION_LSP_SOURCE = [
+	"const setup = () => {}",
+	"const main = () => {",
+	"    const columns: u8 = []",
+	"}",
+	"setup()",
+	"main()",
+].join("\n");
+
+const ARRAY_ARGUMENT_LSP_SOURCE = [
+	"type Port = { sendLine: (data: u8) => void }",
+	"const use = (port: Port, columns: u8[]) => {",
+	"    port.sendLine(columns)",
+	"}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"}",
+	"main()",
+].join("\n");
+
+const checkArrayAnnotationLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(ARRAY_ANNOTATION_LSP_SOURCE);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	return expectEqual(
+		"LSP reports an array literal stored in a scalar annotation",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic
+				? `${errorDiagnostic.range.start.line + 1}:${errorDiagnostic.range.start.character + 1}`
+				: "none",
+		].join("|"),
+		[1, ERROR_CODE.arrayLiteralRequiresArrayType, "3:25"].join("|"),
+	);
+};
+
+const checkArrayArgumentLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(ARRAY_ARGUMENT_LSP_SOURCE);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	return expectEqual(
+		"LSP reports an array argument passed to a non-array parameter",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic
+				? `${errorDiagnostic.range.start.line + 1}:${errorDiagnostic.range.start.character + 1}`
+				: "none",
+		].join("|"),
+		[1, ERROR_CODE.argumentTypeMismatch, "3:19"].join("|"),
+	);
+};
+
+const EMPTY_ARRAY_RETURN_LSP_SOURCE = [
+	"const read = (): u8 => { return [] }",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"}",
+	"main()",
+].join("\n");
+
+const checkEmptyArrayReturnLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(EMPTY_ARRAY_RETURN_LSP_SOURCE);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	return expectEqual(
+		"LSP reports an empty array return against a scalar annotation",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic
+				? `${errorDiagnostic.range.start.line + 1}:${errorDiagnostic.range.start.character + 1}`
+				: "none",
+		].join("|"),
+		[1, ERROR_CODE.arrayLiteralRequiresArrayType, "1:33"].join("|"),
+	);
+};
+
+const CAST_ARRAY_ANNOTATION_LSP_SOURCE = [
+	"const setup = () => {}",
+	"const main = () => {",
+	"    const columns: u8 = [] as u8",
+	"}",
+	"setup()",
+	"main()",
+].join("\n");
+
+const checkCastArrayAnnotationLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(CAST_ARRAY_ANNOTATION_LSP_SOURCE);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	return expectEqual(
+		"LSP reports a cast array literal stored in a scalar annotation",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic
+				? `${errorDiagnostic.range.start.line + 1}:${errorDiagnostic.range.start.character + 1}`
+				: "none",
+		].join("|"),
+		[1, ERROR_CODE.arrayLiteralRequiresArrayType, "3:25"].join("|"),
+	);
+};
+
+const PARENTHESIZED_ARRAY_ARGUMENT_LSP_SOURCE = [
+	"type Port = { sendLine: (data: u8) => void }",
+	"const use = (port: Port) => {",
+	"    port.sendLine(([]))",
+	"}",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"}",
+	"main()",
+].join("\n");
+
+const checkParenthesizedArrayArgumentLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(
+		PARENTHESIZED_ARRAY_ARGUMENT_LSP_SOURCE,
+	);
+	const errorDiagnostic = findErrorDiagnostic(diagnostics);
+	return expectEqual(
+		"LSP reports a parenthesized array argument passed to a non-array parameter",
+		[
+			countErrorDiagnostics(diagnostics),
+			errorDiagnostic?.code,
+			errorDiagnostic
+				? `${errorDiagnostic.range.start.line + 1}:${errorDiagnostic.range.start.character + 1}`
+				: "none",
+		].join("|"),
+		[1, ERROR_CODE.argumentTypeMismatch, "3:20"].join("|"),
+	);
+};
+
+const TERNARY_ARRAY_RETURN_LSP_SOURCE = [
+	"const read = (flag: boolean): u8 => { return flag ? [] : [] }",
+	"const setup = () => {}",
+	"const main = () => {",
+	"    setup()",
+	"}",
+	"main()",
+].join("\n");
+
+const checkTernaryArrayReturnLspDiagnostic = () => {
+	const diagnostics = computeEntryDiagnostics(TERNARY_ARRAY_RETURN_LSP_SOURCE);
+	return expectEqual(
+		"LSP reports a ternary array branch returned against a scalar annotation",
+		[
+			countErrorDiagnostics(diagnostics),
+			findErrorDiagnostic(diagnostics)?.code,
+		].join("|"),
+		[1, ERROR_CODE.arrayLiteralRequiresArrayType].join("|"),
+	);
+};
+
 export const runLspDiagnosticsChecks = async () => {
 	return [
+		checkArrayAnnotationLspDiagnostic(),
+		checkArrayArgumentLspDiagnostic(),
+		checkEmptyArrayReturnLspDiagnostic(),
+		checkCastArrayAnnotationLspDiagnostic(),
+		checkParenthesizedArrayArgumentLspDiagnostic(),
+		checkTernaryArrayReturnLspDiagnostic(),
 		checkMissingImportBraceReportsSingleError(),
 		await checkMissingImportBraceLspDiagnostic(),
 		checkMissingImportBraceKeepsTrailingStatement(),

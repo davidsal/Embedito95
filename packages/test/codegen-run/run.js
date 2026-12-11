@@ -28,6 +28,7 @@ import {
 	CONFIG_FILE,
 	CORE_LIBRARIES_DIRECTORY_NAME,
 	ENTRY_OPTION,
+	LIBRARIES_DIRECTORY_NAME,
 	MODULES_DIRECTORY_NAME,
 	shared,
 	UTF8,
@@ -41,6 +42,8 @@ import {
 	ENTRY_SUFFIX_PATTERN,
 	FRAME_POINTER_ARGUMENT,
 	INCLUDE_ARGUMENT,
+	listFilesByExtension,
+	listHostCoreSources,
 	listScenarios,
 	OUTPUT_ARGUMENT,
 	runCompiledBinary,
@@ -63,6 +66,12 @@ const SCENARIO_CONFIG_EXTENSION = ".config.json";
 const ABSENT_EXTENSION = ".absent";
 const PASSES_EXTENSION = ".passes";
 const ALLOCATION_EXTENSION = ".alloc";
+const READS_EXTENSION = ".reads";
+const CLOCK_EXTENSION = ".clock";
+const DHT22_DATA_BYTES = 5;
+const BITS_PER_BYTE = 8;
+const HOST_HIGH_LEVEL = 1;
+const HOST_LOW_LEVEL = 0;
 // Event recording is an explicit, single-scenario debugging mode invoked with
 // `node codegen-run/run.js --record <scenario>`. It is deliberately NOT an
 // environment variable: `E95_RECORD_EVENTS=1` used to switch every scenario to
@@ -81,7 +90,6 @@ const RECORD_PASS_LIMIT = 4000;
 const REJECTED_SUFFIX = ".rejected.e95";
 const REJECTED_PROJECT_DIRECTORY_NAME = "project-rejected";
 const PROJECT_DIRECTORY_NAME = "project";
-const TYPE_DIRECTORY_NAME = "type";
 const DIGITAL_OPERATION = "digital";
 const ANALOG_OPERATION = "analog";
 const HOST_ANALOG_OPERATION = "E95_ANALOG";
@@ -103,19 +111,6 @@ const listCoreIncludeDirectories = (projectDirectory) => {
 		.filter((directory) => {
 			return existsSync(directory);
 		});
-};
-
-const listFilesByExtension = (directory, extension) => {
-	const results = [];
-	for (const entry of readdirSync(directory, { withFileTypes: true })) {
-		const filePath = join(directory, entry.name);
-		if (entry.isDirectory()) {
-			results.push(...listFilesByExtension(filePath, extension));
-		} else if (entry.name.endsWith(extension)) {
-			results.push(filePath);
-		}
-	}
-	return results;
 };
 
 const parseEventLine = (line, index, eventsPath) => {
@@ -178,12 +173,20 @@ const parsePasses = (scenario) => {
 };
 
 // A scenario may ask the host driver to watch live `malloc` blocks with a
-// sidecar `<scenario>.alloc` file. The check is a *stability* contract, not an
-// exact implementation value: after the expected events drain, the driver
-// samples the live-block delta once the queue has had time to settle and then
-// again after a quiet window; both samples must match. An optional `max <n>`
-// line adds an upper bound (the queue backing buffer is an accepted startup
-// cost, but it is never pinned to a concrete allocator value).
+// sidecar `<scenario>.alloc` file. The default check is a *stability* contract,
+// not an exact implementation value: after the expected events drain, the
+// driver samples the live-block delta once the queue has had time to settle and
+// then again after a quiet window; both samples must match. An optional
+// `max <n>` line adds an upper bound (the queue backing buffer is an accepted
+// startup cost, but it is never pinned to a concrete allocator value).
+//
+// A `perTick <n>` line switches the driver to a *call-rate* contract instead:
+// every allocation event closes one tick, and the malloc/realloc/free call
+// deltas between consecutive events must stay at or below `<n>` for `ticks`
+// measured ticks after skipping `warmup` ticks (the first tick and the warmup
+// window absorb one-off initialization such as the queue buffer). This catches
+// a hot loop that allocates once per iteration even when the live-block count
+// stays stable because each allocation is freed within the same pass.
 const parseAllocationExpectation = (scenario) => {
 	const allocationPath = join(
 		MODULE_DIRECTORY,
@@ -194,13 +197,22 @@ const parseAllocationExpectation = (scenario) => {
 	}
 	const content = readFileSync(allocationPath, UTF8);
 	let maxLiveBlocks = null;
+	let perTick = null;
+	let warmup = 0;
+	let ticks = 0;
 	for (const line of content.split("\n")) {
 		const [key, value] = line.trim().split(/\s+/);
 		if (key === "max") {
 			maxLiveBlocks = Number(value);
+		} else if (key === "perTick") {
+			perTick = Number(value);
+		} else if (key === "warmup") {
+			warmup = Number(value);
+		} else if (key === "ticks") {
+			ticks = Number(value);
 		}
 	}
-	return { maxLiveBlocks };
+	return { maxLiveBlocks, perTick, warmup, ticks };
 };
 
 const parseAbsentTokens = (scenario) => {
@@ -219,6 +231,82 @@ const parseAbsentTokens = (scenario) => {
 		.filter((line) => {
 			return line.length > 0 && !line.startsWith("#");
 		});
+};
+
+// A scenario may drive the host `digitalRead` with a per-pin bit-level script
+// instead of the fixed 0 every other scenario gets. Sidecar
+// `<scenario>.reads` has one line per sensor pin (`pin b0 b1 b2 b3 b4`) holding
+// the five raw DHT22 bytes. The two framing edges and the per-bit edges are
+// scripted in the exact order the driver samples them: the initial "leave LOW"
+// edge (HIGH), the "leave HIGH" edge (LOW) and then, for each bit MSB first, the
+// "leave HIGH" edge (LOW), the "leave LOW" edge (HIGH) and the sampled bit value.
+const buildReadSamples = (bytes) => {
+	const samples = [HOST_HIGH_LEVEL, HOST_LOW_LEVEL];
+	for (const byte of bytes) {
+		for (let bit = BITS_PER_BYTE - 1; bit >= 0; bit -= 1) {
+			const value = (byte >> bit) & 1;
+			samples.push(HOST_LOW_LEVEL, HOST_HIGH_LEVEL, value);
+		}
+	}
+	return samples;
+};
+
+const parseReads = (scenario) => {
+	const readsPath = join(
+		MODULE_DIRECTORY,
+		scenario.replace(ENTRY_SUFFIX_PATTERN, READS_EXTENSION),
+	);
+	if (!existsSync(readsPath)) {
+		return [];
+	}
+	const reads = [];
+	const lines = readFileSync(readsPath, UTF8).split("\n");
+	for (let index = 0; index < lines.length; index += 1) {
+		const line = lines[index].trim();
+		if (line.length === 0 || line.startsWith("#")) {
+			continue;
+		}
+		const fields = line.split(/\s+/).map(Number);
+		const [pin, ...bytes] = fields;
+		const invalid =
+			fields.length !== DHT22_DATA_BYTES + 1 ||
+			Number.isNaN(pin) ||
+			bytes.some((byte) => {
+				return Number.isNaN(byte);
+			});
+		if (invalid) {
+			throw new Error(`invalid read "${line}" at ${readsPath}:${index + 1}`);
+		}
+		reads.push({ pin, samples: buildReadSamples(bytes) });
+	}
+	return reads;
+};
+
+// A scenario may seed the host clock with a sidecar `<scenario>.clock` file
+// (initial tick count). `getReading` samples `getMicros()` through
+// `hasElapsedMicros(lastFetch = 0, READ_INTERVAL_MICROS)`, so the clock must
+// already be past the read interval before the first sensor read can happen.
+const parseClockBase = (scenario) => {
+	const clockPath = join(
+		MODULE_DIRECTORY,
+		scenario.replace(ENTRY_SUFFIX_PATTERN, CLOCK_EXTENSION),
+	);
+	if (!existsSync(clockPath)) {
+		return 0;
+	}
+	const lines = readFileSync(clockPath, UTF8).split("\n");
+	for (const line of lines) {
+		const trimmed = line.trim();
+		if (trimmed.length === 0 || trimmed.startsWith("#")) {
+			continue;
+		}
+		const base = Number(trimmed);
+		if (Number.isNaN(base)) {
+			throw new Error(`invalid clock base in ${clockPath}`);
+		}
+		return base;
+	}
+	return 0;
 };
 
 const assertAbsentTokens = (translationUnitPath, scenario) => {
@@ -310,23 +398,26 @@ const buildFixture = ({ temporaryDirectory, templateDirectory }, scenario) => {
 		throw new Error(`no generated .ino for ${scenario}`);
 	}
 	const modulesDirectory = join(buildDirectory, MODULES_DIRECTORY_NAME);
-	const coreTypeDirectory = join(
-		projectDirectory,
-		CORE_LIBRARIES_DIRECTORY_NAME,
-		TYPE_DIRECTORY_NAME,
-		BUILD_DIRECTORY_NAME,
-	);
+	const librariesDirectory = join(buildDirectory, LIBRARIES_DIRECTORY_NAME);
 	const fixture = {
 		projectDirectory,
 		translationUnitPath: join(buildDirectory, translationUnit),
 		moduleSources: existsSync(modulesDirectory)
 			? listFilesByExtension(modulesDirectory, MODULE_SOURCE_EXTENSION)
 			: [],
-		coreSources: existsSync(coreTypeDirectory)
-			? listFilesByExtension(coreTypeDirectory, MODULE_SOURCE_EXTENSION)
+		librarySources: existsSync(librariesDirectory)
+			? listFilesByExtension(librariesDirectory, MODULE_SOURCE_EXTENSION)
 			: [],
+		coreSources: listHostCoreSources(projectDirectory),
 		moduleIncludeDirectories: existsSync(modulesDirectory)
 			? listFilesByExtension(modulesDirectory, MODULE_HEADER_EXTENSION).map(
+					(file) => {
+						return dirname(file);
+					},
+				)
+			: [],
+		libraryIncludeDirectories: existsSync(librariesDirectory)
+			? listFilesByExtension(librariesDirectory, MODULE_HEADER_EXTENSION).map(
 					(file) => {
 						return dirname(file);
 					},
@@ -345,6 +436,7 @@ const writeFixtureCyclesConfigHeaders = (fixture) => {
 	for (const directory of [
 		...listCoreIncludeDirectories(fixture.projectDirectory),
 		...fixture.moduleIncludeDirectories,
+		...fixture.libraryIncludeDirectories,
 	]) {
 		shared.writeCyclesConfigHeader(directory, cycles);
 	}
@@ -416,6 +508,7 @@ const buildAllocationInterposerSource = () => {
 
 extern "C" void *malloc(size_t size) {
 	static void *(*realMalloc)(size_t) = (void *(*)(size_t))dlsym(RTLD_NEXT, "malloc");
+	e95_malloc_calls++;
 	void *pointer = realMalloc(size);
 	if (pointer) {
 		e95_live_blocks++;
@@ -425,6 +518,7 @@ extern "C" void *malloc(size_t size) {
 
 extern "C" void free(void *pointer) {
 	static void (*realFree)(void *) = (void (*)(void *))dlsym(RTLD_NEXT, "free");
+	e95_free_calls++;
 	if (pointer) {
 		e95_live_blocks--;
 	}
@@ -437,6 +531,7 @@ extern "C" void free(void *pointer) {
 // (no change); realloc(p, 0) frees.
 extern "C" void *realloc(void *pointer, size_t size) {
 	static void *(*realRealloc)(void *, size_t) = (void *(*)(void *, size_t))dlsym(RTLD_NEXT, "realloc");
+	e95_realloc_calls++;
 	void *result = realRealloc(pointer, size);
 	if (result) {
 		if (pointer) {
@@ -459,6 +554,12 @@ const buildDriverRuntimeSource = ({
 	const tracksAllocations = allocationExpectation !== null;
 	const maxLiveBlocks = allocationExpectation?.maxLiveBlocks ?? null;
 	const maximumLiveBlocks = maxLiveBlocks === null ? -1 : maxLiveBlocks;
+	const perTick = allocationExpectation?.perTick ?? null;
+	const enforcesPerTick = perTick !== null;
+	const perTickLimit = perTick ?? 0;
+	const tickWarmup = allocationExpectation?.warmup ?? 0;
+	const tickTotal = allocationExpectation?.ticks ?? 0;
+	const requiredEvents = enforcesPerTick ? 1 + tickWarmup + tickTotal : 0;
 	const minimumPass = passes?.min ?? 0;
 	const maximumPass = passes?.max ?? RECORD_PASS_LIMIT;
 	return `static int e95_seen = 0;
@@ -469,12 +570,20 @@ static int e95_post_match_passes = 0;
 static long e95_initial_live_blocks = 0;
 static long e95_drained_live_blocks = 0;
 static int e95_drain_sampled = 0;
+static long e95_tick_malloc_previous = 0;
+static long e95_tick_realloc_previous = 0;
+static long e95_tick_free_previous = 0;
 
 static const long e95_minimum_pass = ${minimumPass};
 static const long e95_maximum_pass = ${maximumPass};
 static const int e95_tracks_allocations = ${tracksAllocations ? 1 : 0};
 static const int e95_records_events = ${recordEvents ? 1 : 0};
 static const long e95_maximum_live_blocks = ${maximumLiveBlocks};
+static const int e95_enforces_per_tick = ${enforcesPerTick ? 1 : 0};
+static const long e95_per_tick_limit = ${perTickLimit};
+static const long e95_tick_warmup = ${tickWarmup};
+static const long e95_tick_total = ${tickTotal};
+static const long e95_tick_required_events = ${requiredEvents};
 
 static void e95_finish_allocation_check(long liveBlocks) {
 	const long settledDelta = liveBlocks - e95_drained_live_blocks;
@@ -487,11 +596,50 @@ static void e95_finish_allocation_check(long liveBlocks) {
 	exit(stable && bounded ? 0 : 1);
 }
 
+// Called from e95_check after every matched event. The first event only seeds
+// the counters; each later event closes one tick. Ticks up to and including the
+// warmup window are ignored because they absorb one-off initialization (the
+// queue buffer, String/Array setup). Measured ticks must not allocate more than
+// the per-tick budget for malloc, realloc or free. Exits non-zero on a violation
+// so a hot loop that allocates once per iteration fails the suite.
+static void e95_account_tick(void) {
+	if (e95_seen == 1) {
+		e95_tick_malloc_previous = e95_malloc_calls;
+		e95_tick_realloc_previous = e95_realloc_calls;
+		e95_tick_free_previous = e95_free_calls;
+		return;
+	}
+	const long mallocDelta = e95_malloc_calls - e95_tick_malloc_previous;
+	const long reallocDelta = e95_realloc_calls - e95_tick_realloc_previous;
+	const long freeDelta = e95_free_calls - e95_tick_free_previous;
+	e95_tick_malloc_previous = e95_malloc_calls;
+	e95_tick_realloc_previous = e95_realloc_calls;
+	e95_tick_free_previous = e95_free_calls;
+	const long tickIndex = e95_seen - 1;
+	if (tickIndex <= e95_tick_warmup) {
+		return;
+	}
+	if (tickIndex > e95_tick_warmup + e95_tick_total) {
+		return;
+	}
+	if (mallocDelta > e95_per_tick_limit ||
+		reallocDelta > e95_per_tick_limit || freeDelta > e95_per_tick_limit) {
+		fprintf(stderr,
+			"tick %ld exceeded the %ld allocation(s)/tick budget: malloc=%ld realloc=%ld free=%ld\\n",
+			tickIndex, e95_per_tick_limit, mallocDelta, reallocDelta,
+			freeDelta);
+		exit(1);
+	}
+}
+
 extern "C" void e95_host_event_loop_pass(void) {
 	e95_pass_count++;
 	if (e95_records_events && e95_pass_count >= ${RECORD_PASS_LIMIT}) {
 		printf("record stopped after %ld pass(es)\\n", e95_pass_count);
 		exit(0);
+	}
+	if (e95_enforces_per_tick) {
+		return;
 	}
 	if (!e95_events_done || !e95_tracks_allocations) {
 		return;
@@ -513,8 +661,42 @@ extern "C" void e95_host_event_loop_pass(void) {
 `;
 };
 
+const buildDigitalReadSource = (reads) => {
+	if (reads.length === 0) {
+		return `extern "C" int e95_host_digital_read(uint8_t pin) {
+	(void)pin;
+	return 0;
+}`;
+	}
+	const arrays = reads
+		.map(({ pin, samples }) => {
+			return `static const int e95_read_samples_${pin}[] = { ${samples.join(", ")} };
+static int e95_read_index_${pin} = 0;
+static const int e95_read_length_${pin} = ${samples.length};`;
+		})
+		.join("\n\n");
+	const cases = reads
+		.map(({ pin }) => {
+			return `	case ${pin}:
+		if (e95_read_index_${pin} < e95_read_length_${pin}) {
+			return e95_read_samples_${pin}[e95_read_index_${pin}++];
+		}
+		return 0;`;
+		})
+		.join("\n");
+	return `${arrays}
+
+extern "C" int e95_host_digital_read(uint8_t pin) {
+	switch (pin) {
+${cases}
+	default:
+		return 0;
+	}
+}`;
+};
+
 const buildDriverSource = (events, options) => {
-	const { allocationExpectation } = options;
+	const { allocationExpectation, reads, clockBase } = options;
 	const rows = events
 		.map((event) => {
 			const operation =
@@ -538,6 +720,9 @@ const buildDriverSource = (events, options) => {
 #include <stdlib.h>
 
 static long e95_live_blocks = 0;
+static long e95_malloc_calls = 0;
+static long e95_realloc_calls = 0;
+static long e95_free_calls = 0;
 
 ${allocationSource}
 enum { E95_DIGITAL, E95_ANALOG };
@@ -580,6 +765,21 @@ static void e95_check(int operation, int pin, int value) {
 	}
 	e95_seen++;
 	e95_last_event_pass = e95_pass_count;
+	if (e95_enforces_per_tick) {
+		e95_account_tick();
+		if (e95_seen >= e95_tick_required_events) {
+			printf("per-tick allocation check passed: %ld tick(s) within %ld allocation(s)/tick after %ld warmup\\n",
+				e95_tick_total, e95_per_tick_limit, e95_tick_warmup);
+			exit(0);
+		}
+		if (e95_seen >= e95_expected_count) {
+			fprintf(stderr,
+				"expected at least %ld event(s) for the per-tick window, got %ld\\n",
+				e95_tick_required_events, e95_seen);
+			exit(1);
+		}
+		return;
+	}
 	if (e95_seen < e95_expected_count) {
 		return;
 	}
@@ -600,7 +800,7 @@ static void e95_check(int operation, int pin, int value) {
 }
 
 extern "C" unsigned long e95_host_millis(void) {
-	static unsigned long ticks = 0;
+	static unsigned long ticks = ${clockBase};
 	ticks++;
 	return ticks;
 }
@@ -618,10 +818,7 @@ extern "C" void e95_host_digital_write(uint8_t pin, uint8_t value) {
 	e95_check(E95_DIGITAL, (int)pin, (int)value);
 }
 
-extern "C" int e95_host_digital_read(uint8_t pin) {
-	(void)pin;
-	return 0;
-}
+${buildDigitalReadSource(reads)}
 
 extern "C" void e95_host_analog_write(uint8_t pin, int value) {
 	e95_check(E95_ANALOG, (int)pin, (int)value);
@@ -693,6 +890,9 @@ const buildCompileArguments = (fixture, driverPath, binary, useSanitizers) => {
 		...fixture.moduleIncludeDirectories.flatMap((directory) => {
 			return [INCLUDE_ARGUMENT, directory];
 		}),
+		...fixture.libraryIncludeDirectories.flatMap((directory) => {
+			return [INCLUDE_ARGUMENT, directory];
+		}),
 	];
 	return [
 		CPP_STANDARD_ARGUMENT,
@@ -704,6 +904,7 @@ const buildCompileArguments = (fixture, driverPath, binary, useSanitizers) => {
 		CPP_LANGUAGE,
 		fixture.translationUnitPath,
 		...fixture.moduleSources,
+		...fixture.librarySources,
 		...fixture.coreSources,
 		LANGUAGE_ARGUMENT,
 		NO_LANGUAGE,
@@ -717,6 +918,8 @@ const runScenario = (context, scenario) => {
 	const { recordEvents } = context;
 	const passes = parsePasses(scenario);
 	const allocationExpectation = parseAllocationExpectation(scenario);
+	const reads = recordEvents ? [] : parseReads(scenario);
+	const clockBase = parseClockBase(scenario);
 	const events = recordEvents ? [] : parseEvents(scenario);
 	const needsInstrumentation =
 		recordEvents || passes !== null || allocationExpectation !== null;
@@ -733,6 +936,8 @@ const runScenario = (context, scenario) => {
 			allocationExpectation,
 			passes,
 			recordEvents,
+			reads,
+			clockBase,
 		}),
 		UTF8,
 	);

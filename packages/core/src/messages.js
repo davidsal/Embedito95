@@ -115,6 +115,8 @@ const DIAG_MESSAGES = {
 		"Division by zero in '{operator}': the divisor evaluates to 0",
 	[ERROR_CODE.assignmentTypeMismatch]:
 		"Cannot assign '{rhsType}' value to '{name}' of type '{type}'.",
+	[ERROR_CODE.arrayLiteralRequiresArrayType]:
+		"An array literal needs an array type annotation, but '{type}' is not an array type. Previously the annotation was ignored.",
 	[ERROR_CODE.comparisonTypeMismatch]:
 		"Cannot compare '{leftType}' with '{rightType}' using '{operator}': incompatible types.",
 	[ERROR_CODE.enumOrderingComparison]:

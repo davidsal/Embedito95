@@ -234,6 +234,11 @@ export const CODEGEN_HERMETIC_TEMP_DIRECTORY_PREFIX =
 	"embedito95-codegen-hermetic-";
 export const DOC_GENERATOR_UNIT_CHECKS_GROUP = "doc-generator";
 export const CORE_SURFACE_UNIT_CHECKS_GROUP = "core-surface";
+export const SYSTEM_FREEHEAP_UNIT_CHECKS_GROUP = "system-freeheap";
+export const CPP11_HEADER_UNIT_CHECKS_GROUP = "cpp11-headers";
+export const HOST_CORE_SOURCES_UNIT_CHECKS_GROUP = "host-core-sources";
+export const HOST_CORE_SOURCES_TEMP_DIRECTORY_PREFIX =
+	"embedito95-host-core-sources-";
 export const CLOSURE_FACTORY_UNIT_CHECKS_GROUP = "closure-factory";
 export const CODEGEN_LIBRARY_PROTOTYPE_UNIT_CHECKS_GROUP =
 	"codegen-library-prototype";
@@ -252,6 +257,7 @@ export const REGISTRY_STM32_PARALLEL_COMPILE_UNIT_CHECKS_GROUP =
 export const STM32_FIRMWARE_UNIT_CHECKS_GROUP = "stm32-firmware";
 export const STM32_CUBEIDE_UNIT_CHECKS_GROUP = "stm32-cubeide";
 export const STM32_DOCTOR_UNIT_CHECKS_GROUP = "stm32-doctor";
+export const STM32_TOOLCHAIN_UNIT_CHECKS_GROUP = "stm32-toolchain";
 export const REGISTRY_INT_TYPE_PARITY_UNIT_CHECKS_GROUP =
 	"registry-int-type-parity";
 export const LINT_POLICY_UNIT_CHECKS_GROUP = "lint-policy";

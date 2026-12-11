@@ -122,6 +122,7 @@ export const ERROR_CODE = {
 	strictEquality: `${ERROR_PREFIX}strictEquality`,
 	divisionByZero: `${ERROR_PREFIX}divisionByZero`,
 	assignmentTypeMismatch: `${ERROR_PREFIX}assignmentTypeMismatch`,
+	arrayLiteralRequiresArrayType: `${ERROR_PREFIX}arrayLiteralRequiresArrayType`,
 	comparisonTypeMismatch: `${ERROR_PREFIX}comparisonTypeMismatch`,
 	enumOrderingComparison: `${ERROR_PREFIX}enumOrderingComparison`,
 	nestedTernary: `${ERROR_PREFIX}nestedTernary`,

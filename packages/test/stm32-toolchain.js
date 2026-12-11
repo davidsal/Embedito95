@@ -1,9 +1,9 @@
 // Shared discovery of the ARM bare-metal toolchain and the CMSIS/LL firmware
-// headers used by the executable STM32 checks (stm32-syntax-check.js and
-// eeprom-stm32-check.js). Keeping the lookup in one place means both checks
-// skip under exactly the same toolchain conditions and cannot drift apart.
-import { accessSync, constants, existsSync } from "node:fs";
-import { homedir } from "node:os";
+// headers used by the executable STM32 checks (compile-check-probes.js and the
+// stm32-*-check.js modules). Keeping the lookup in one place means every check
+// skips under exactly the same toolchain conditions and cannot drift apart.
+// Compiler precedence: E95_ARM_NONE_EABI_GXX, then PATH, then CubeIDE.
+import { accessSync, constants } from "node:fs";
 import { delimiter, join } from "node:path";
 import { shared } from "embedito95-core";
 import { PACKAGE_DIRECTORY } from "./runner-harness.js";
@@ -25,20 +25,6 @@ export const STM32_SNAPSHOT_DIRECTORY = join(
 );
 export const TYPE_INCLUDE_DIRECTORY = join(STM32_SNAPSHOT_DIRECTORY, "type");
 
-const PLATFORMIO_PACKAGES_DIRECTORY = join(
-	homedir(),
-	".platformio",
-	"packages",
-);
-export const PLATFORMIO_TOOLCHAIN_DIRECTORY = join(
-	PLATFORMIO_PACKAGES_DIRECTORY,
-	"toolchain-gccarmnoneeabi",
-	"bin",
-);
-export const PLATFORMIO_FRAMEWORK_DIRECTORY = join(
-	PLATFORMIO_PACKAGES_DIRECTORY,
-	"framework-stm32cubef1",
-);
 const FIRMWARE_INCLUDE_PATHS = [
 	join("Drivers", "CMSIS", "Include"),
 	join("Drivers", "CMSIS", "Device", "ST", "STM32F1xx", "Include"),
@@ -54,40 +40,38 @@ const isExecutableFile = (filePath) => {
 	}
 };
 
-const findCompilerInPath = () => {
-	const pathEntries = (process.env.PATH ?? "").split(delimiter).filter(Boolean);
+const findCompilerInPath = ({ environment, isExecutable }) => {
+	const pathEntries = (environment.PATH ?? "").split(delimiter).filter(Boolean);
 	const compilerPath = pathEntries
 		.map((directory) => {
 			return join(directory, ARM_COMPILER_NAME);
 		})
-		.find(isExecutableFile);
+		.find(isExecutable);
 
 	return compilerPath ?? null;
 };
 
-export const findStm32Compiler = () => {
-	const configuredCompiler = process.env[COMPILER_OVERRIDE_ENVIRONMENT_KEY];
+// The environment, the executable probe and the CubeIDE locator are injected
+// so stm32-toolchain-checks.js pins the precedence order without touching the
+// real filesystem or running any ARM binary.
+export const findStm32Compiler = ({
+	environment = process.env,
+	isExecutable = isExecutableFile,
+	findToolchain = shared.findStm32Toolchain,
+} = {}) => {
+	const configuredCompiler = environment[COMPILER_OVERRIDE_ENVIRONMENT_KEY];
 
-	if (configuredCompiler) {
-		return isExecutableFile(configuredCompiler) ? configuredCompiler : null;
+	if (configuredCompiler && isExecutable(configuredCompiler)) {
+		return configuredCompiler;
 	}
 
-	const pathCompiler = findCompilerInPath();
+	const pathCompiler = findCompilerInPath({ environment, isExecutable });
 
 	if (pathCompiler) {
 		return pathCompiler;
 	}
 
-	const platformioCompiler = join(
-		PLATFORMIO_TOOLCHAIN_DIRECTORY,
-		ARM_COMPILER_NAME,
-	);
-
-	if (isExecutableFile(platformioCompiler)) {
-		return platformioCompiler;
-	}
-
-	const cubeIdeBinDirectory = shared.findStm32Toolchain();
+	const cubeIdeBinDirectory = findToolchain();
 
 	if (!cubeIdeBinDirectory) {
 		return null;
@@ -95,21 +79,13 @@ export const findStm32Compiler = () => {
 
 	const cubeIdeCompiler = join(cubeIdeBinDirectory, ARM_COMPILER_NAME);
 
-	return isExecutableFile(cubeIdeCompiler) ? cubeIdeCompiler : null;
+	return isExecutable(cubeIdeCompiler) ? cubeIdeCompiler : null;
 };
 
-const firmwareRootHasIncludes = ({ root }) => {
-	return FIRMWARE_INCLUDE_PATHS.every((relativePath) => {
-		return existsSync(join(root, relativePath));
-	});
-};
-
-export const findFirmwareRoot = () => {
-	if (firmwareRootHasIncludes({ root: PLATFORMIO_FRAMEWORK_DIRECTORY })) {
-		return PLATFORMIO_FRAMEWORK_DIRECTORY;
-	}
-
-	return shared.findStm32FirmwareCache();
+export const findFirmwareRoot = ({
+	findFirmwareCache = shared.findStm32FirmwareCache,
+} = {}) => {
+	return findFirmwareCache();
 };
 
 const buildFirmwareIncludeArguments = ({ firmwareRoot }) => {

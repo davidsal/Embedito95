@@ -37,6 +37,7 @@ import {
 	CONFIG_INCLUDE_UNIT_CHECKS_GROUP,
 	CONSOLE_UNIT_CHECKS_GROUP,
 	CORE_SURFACE_UNIT_CHECKS_GROUP,
+	CPP11_HEADER_UNIT_CHECKS_GROUP,
 	CYCLES_FLAG_UNIT_CHECKS_GROUP,
 	DOC_GENERATOR_UNIT_CHECKS_GROUP,
 	ENTRY_POINT_UNIT_CHECKS_GROUP,
@@ -45,6 +46,7 @@ import {
 	FORMATTER_DIRECTORY_NAME,
 	FUNCTION_TYPE_PARSER_UNIT_CHECKS_GROUP,
 	GREEN_CHECK,
+	HOST_CORE_SOURCES_UNIT_CHECKS_GROUP,
 	LANGUAGE_DIRECTORY_NAME,
 	LINT_POLICY_UNIT_CHECKS_GROUP,
 	LSP_COMPLETION_UNIT_CHECKS_GROUP,
@@ -74,7 +76,9 @@ import {
 	STM32_CUBEIDE_UNIT_CHECKS_GROUP,
 	STM32_DOCTOR_UNIT_CHECKS_GROUP,
 	STM32_FIRMWARE_UNIT_CHECKS_GROUP,
+	STM32_TOOLCHAIN_UNIT_CHECKS_GROUP,
 	SUPPORTED_PLATFORMS_UNIT_CHECKS_GROUP,
+	SYSTEM_FREEHEAP_UNIT_CHECKS_GROUP,
 	TEMPLATE_CODEGEN_GUARD_UNIT_CHECKS_GROUP,
 	TEMPLATE_LITERAL_UNIT_CHECKS_GROUP,
 	TEST_SOURCES_DIRECTORY,
@@ -87,12 +91,14 @@ import {
 	WORD_SIZE_UNIT_CHECKS_GROUP,
 } from "./constants.js";
 import { runCoreSurfaceChecks } from "./core-surface-checks.js";
+import { runCpp11HeaderChecks } from "./cpp11-header-checks.js";
 import { runCubeIdeChecks } from "./cubeide-checks.js";
 import { runCyclesFlagChecks } from "./cycles-flag-checks.js";
 import { runDocGeneratorChecks } from "./doc-generator-checks.js";
 import { runEntryPointChecks } from "./entry-point-checks.js";
 import { runEventLoopChecks } from "./event-loop-checks.js";
 import { runFunctionTypeParserChecks } from "./function-type-parser-checks.js";
+import { runHostCoreSourcesChecks } from "./host-core-sources-checks.js";
 import { runRegistryIntTypeParityChecks } from "./int-type-parity-checks.js";
 import { listLanguageSnapshots } from "./language-snapshots.js";
 import { runLintPolicyChecks } from "./lint-policy-checks.js";
@@ -131,7 +137,9 @@ import { listFormatterSnapshots } from "./src/formatter/generate-formatter-snaps
 import { runStm32DoctorChecks } from "./stm32-doctor-checks.js";
 import { runStm32FirmwareChecks } from "./stm32-firmware-checks.js";
 import { runStm32ParallelCompileChecks } from "./stm32-parallel-compile-checks.js";
+import { runStm32ToolchainChecks } from "./stm32-toolchain-checks.js";
 import { runSupportedPlatformsChecks } from "./supported-platforms-checks.js";
+import { runSystemFreeHeapChecks } from "./system-freeheap-checks.js";
 import { runTemplateCodegenGuardChecks } from "./template-codegen-guard-checks.js";
 import { runTemplateInterpolationChecks } from "./template-interpolation-checks.js";
 import { runTemplateLiteralChecks } from "./template-literal-checks.js";
@@ -270,6 +278,18 @@ export const run = async () => {
 	const coreSurfaceResults = runCoreSurfaceChecks();
 	reportUnitChecks(CORE_SURFACE_UNIT_CHECKS_GROUP, coreSurfaceResults);
 	collectMismatches(coreSurfaceResults, mismatches);
+
+	const systemFreeHeapResults = runSystemFreeHeapChecks();
+	reportUnitChecks(SYSTEM_FREEHEAP_UNIT_CHECKS_GROUP, systemFreeHeapResults);
+	collectMismatches(systemFreeHeapResults, mismatches);
+
+	const cpp11HeaderResults = runCpp11HeaderChecks();
+	reportUnitChecks(CPP11_HEADER_UNIT_CHECKS_GROUP, cpp11HeaderResults);
+	collectMismatches(cpp11HeaderResults, mismatches);
+
+	const hostCoreSourcesResults = await runHostCoreSourcesChecks();
+	reportUnitChecks(HOST_CORE_SOURCES_UNIT_CHECKS_GROUP, hostCoreSourcesResults);
+	collectMismatches(hostCoreSourcesResults, mismatches);
 
 	const toolingResults = await runToolingChecks();
 	reportUnitChecks(TOOLING_UNIT_CHECKS_GROUP, toolingResults);
@@ -501,6 +521,10 @@ export const run = async () => {
 	const stm32DoctorResults = await runStm32DoctorChecks();
 	reportUnitChecks(STM32_DOCTOR_UNIT_CHECKS_GROUP, stm32DoctorResults);
 	collectMismatches(stm32DoctorResults, mismatches);
+
+	const stm32ToolchainResults = runStm32ToolchainChecks();
+	reportUnitChecks(STM32_TOOLCHAIN_UNIT_CHECKS_GROUP, stm32ToolchainResults);
+	collectMismatches(stm32ToolchainResults, mismatches);
 
 	const supportedPlatformsResults = await runSupportedPlatformsChecks();
 	reportUnitChecks(

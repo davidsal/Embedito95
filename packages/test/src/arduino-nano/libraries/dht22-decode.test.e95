@@ -1,0 +1,48 @@
+import { getSerial, Serial } from '@embedito95/serial'
+import { decodeTemperature, hasValidChecksum, isTemperatureInRange } from '@embedito95/dht22'
+
+const serial = getSerial(Serial.1)
+
+// The raw DHT22 temperature word is in tenths of a degree; the top bit of the
+// high byte is the sign flag. These cases pin the sign decoding, the checksum
+// and the physical-range guard without needing sensor hardware.
+const reportTemperature = (high: u8, low: u8, expected: f32) => {
+    const temperature = decodeTemperature(high, low)
+    if (temperature == expected) {
+        serial.sendLine(1)
+    } else {
+        serial.sendLine(0)
+    }
+}
+
+const reportRejected = (high: u8, low: u8, checksum: u8) => {
+    const temperature = decodeTemperature(high, low)
+    const valid = hasValidChecksum(0, 0, high, low, checksum) && isTemperatureInRange(temperature)
+    if (valid) {
+        serial.sendLine(0)
+    } else {
+        serial.sendLine(1)
+    }
+}
+
+const setup = () => {
+    serial.initialize(9600)
+}
+
+const main = () => {
+    setup()
+    // -1.0 C: sign flag set (0x80), magnitude 10 tenths (0x0A).
+    reportTemperature(128, 10, -1.0)
+    // 0.0 C.
+    reportTemperature(0, 0, 0.0)
+    // +25.0 C: magnitude 250 tenths (0xFA).
+    reportTemperature(0, 250, 25.0)
+    // -40.0 C: sign flag + magnitude 400 tenths (0x0190 -> high 0x81, low 0x90).
+    reportTemperature(129, 144, -40.0)
+    // +25.0 C with a bad checksum must be rejected.
+    reportRejected(0, 250, 251)
+    // -50.0 C is outside the physical range and must be rejected even with a valid checksum.
+    reportRejected(129, 244, 117)
+}
+
+main()
