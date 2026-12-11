@@ -31,7 +31,7 @@
 			"ramMax": 2048
 		},
 		"libraries/arduino-nano/dht22.test.e95": {
-			"flash": 7150,
+			"flash": 7388,
 			"ram": 406,
 			"flashMax": 30720,
 			"ramMax": 2048
@@ -144,6 +144,12 @@
 			"flashMax": 30720,
 			"ramMax": 2048
 		},
+		"core/arduino-nano/dht22-decode.test.e95": {
+			"flash": 5576,
+			"ram": 392,
+			"flashMax": 30720,
+			"ramMax": 2048
+		},
 		"core/arduino-nano/f64.test.e95": {
 			"flash": 6814,
 			"ram": 41,
@@ -235,8 +241,8 @@
 			"ramMax": 2048
 		},
 		"core/arduino-nano/nullable-truthiness.test.e95": {
-			"flash": 10244,
-			"ram": 422,
+			"flash": 9908,
+			"ram": 410,
 			"flashMax": 30720,
 			"ramMax": 2048
 		},
@@ -369,7 +375,7 @@
 			"ramMax": 20480
 		},
 		"libraries/stm32-bluepill/dht22.test.e95": {
-			"flash": 14816,
+			"flash": 15040,
 			"ram": 2364,
 			"flashMax": 65536,
 			"ramMax": 20480
@@ -476,6 +482,12 @@
 			"flashMax": 65536,
 			"ramMax": 20480
 		},
+		"core/stm32-bluepill/dht22-decode.test.e95": {
+			"flash": 13948,
+			"ram": 2348,
+			"flashMax": 65536,
+			"ramMax": 20480
+		},
 		"core/stm32-bluepill/f64.test.e95": {
 			"flash": 6924,
 			"ram": 2000,
@@ -567,8 +579,8 @@
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/nullable-truthiness.test.e95": {
-			"flash": 17424,
-			"ram": 2372,
+			"flash": 17364,
+			"ram": 2364,
 			"flashMax": 65536,
 			"ramMax": 20480
 		},
