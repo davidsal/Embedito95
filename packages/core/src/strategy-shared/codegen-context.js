@@ -113,6 +113,46 @@ const buildLibraryNamespaceObjects = (
 	return namespaceObjects;
 };
 
+const collectLibraryTypeNamespaces = (
+	libraryNamespaces,
+	libraryObjectTypes,
+) => {
+	const namespaces = new Map();
+	for (const [packageName, types] of Object.entries(libraryObjectTypes ?? {})) {
+		const namespace = libraryNamespaces?.[packageName];
+		if (!namespace) {
+			continue;
+		}
+		for (const typeName of Object.keys(types ?? {})) {
+			if (!namespaces.has(typeName)) {
+				namespaces.set(typeName, namespace);
+			}
+		}
+	}
+	return namespaces;
+};
+
+const buildImportNamespaces = (ast, libraryNamespaces, libraryObjectTypes) => {
+	if (!libraryNamespaces) {
+		return null;
+	}
+	const namespaces = collectImportNamespaces(
+		ast,
+		libraryNamespaces,
+		libraryObjectTypes,
+	);
+	const libraryTypeNamespaces = collectLibraryTypeNamespaces(
+		libraryNamespaces,
+		libraryObjectTypes,
+	);
+	for (const [typeName, namespace] of libraryTypeNamespaces) {
+		if (!namespaces.has(typeName)) {
+			namespaces.set(typeName, namespace);
+		}
+	}
+	return namespaces;
+};
+
 export const buildImportContext = (
 	ast,
 	libraryNamespaces,
@@ -123,9 +163,11 @@ export const buildImportContext = (
 ) => {
 	const importAliases = collectImportAliases(ast);
 	const resolveImportedName = makeResolveImportedName(importAliases);
-	const importNamespaces = libraryNamespaces
-		? collectImportNamespaces(ast, libraryNamespaces, libraryObjectTypes)
-		: null;
+	const importNamespaces = buildImportNamespaces(
+		ast,
+		libraryNamespaces,
+		libraryObjectTypes,
+	);
 	const libraryNamespaceObjects = buildLibraryNamespaceObjects(
 		libraryTypes,
 		libraryObjectTypes,

@@ -137,6 +137,41 @@ export const buildImportedFunctionDefinitions = (ast, libraryFunctions) => {
 // definitions keep their `signatures` list, so callers can resolve the chosen
 // signature from the argument types. When the AST is given, imported effective
 // names override the flat entries with their own source's definition.
+// Maps each imported effective name (`alias` or declared name) to the value
+// type exported by the exact local module it was imported from. Two modules
+// can export the same name with different types, so a flat `name -> type`
+// table cannot tell them apart.
+export const buildImportedValueTypes = (
+	ast,
+	libraryTypes,
+	excludedTypeNames = null,
+) => {
+	const types = {};
+	for (const statement of ast.body) {
+		if (statement.type !== AST_NODE.importDeclaration) {
+			continue;
+		}
+		if (
+			!statement.source.startsWith("./") &&
+			!statement.source.startsWith("../")
+		) {
+			continue;
+		}
+		const sourceTypes = libraryTypes?.[statement.source];
+		if (!sourceTypes) {
+			continue;
+		}
+		for (const specifier of statement.specifiers) {
+			const type = sourceTypes[specifier.name];
+			if (type === undefined || excludedTypeNames?.has(specifier.name)) {
+				continue;
+			}
+			types[getImportEffectiveName(specifier)] = type;
+		}
+	}
+	return types;
+};
+
 export const buildLibraryFunctionDefinitions = (
 	libraryFunctions,
 	ast = null,

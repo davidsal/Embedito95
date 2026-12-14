@@ -202,6 +202,7 @@ const processVariableDeclaration = (
 	allowWidthFamilies,
 	enumMemberResolver,
 	importedTypeResolver,
+	initializerTypeResolver,
 ) => {
 	const declaration = statement.declarations?.[0];
 
@@ -260,6 +261,7 @@ const processVariableDeclaration = (
 			localEnumType ??
 			importedEnumType ??
 			importedType ??
+			initializerTypeResolver?.(init) ??
 			inferType(init) ??
 			UNKNOWN;
 	}
@@ -317,6 +319,7 @@ export const processLibraryAST = (
 		allowWidthFamilies = false,
 		enumMemberResolver = null,
 		importedTypeResolver = null,
+		initializerTypeResolver = null,
 	} = options;
 	const exportNames = [];
 	const functions = {};
@@ -349,6 +352,7 @@ export const processLibraryAST = (
 				allowWidthFamilies,
 				enumMemberResolver,
 				importedTypeResolver,
+				initializerTypeResolver,
 			);
 			continue;
 		}

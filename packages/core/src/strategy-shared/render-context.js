@@ -114,6 +114,7 @@ export const makeRenderContext = ({
 	currentNamespace = null,
 	objectHandlePredicate = null,
 	libraryFreeMethodTypes = null,
+	resolveImportedType = null,
 	resolveLibraryEnumMember = null,
 	renderFunctionExpression = null,
 	renderHoistedFunctionExpression = null,
@@ -239,7 +240,11 @@ export const makeRenderContext = ({
 			currentFunctionName = name;
 		},
 		resolveNameType: (name, loc) => {
-			return types.resolve(name, loc);
+			const resolved = types.resolve(name, loc);
+			if (resolved !== undefined && resolved !== null) {
+				return resolved;
+			}
+			return resolveImportedType?.(name) ?? undefined;
 		},
 		hasVisibleLocalBinding: (name, loc) => {
 			return hasVisibleLocalBinding(ast, name, loc);

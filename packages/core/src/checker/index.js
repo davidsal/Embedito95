@@ -40,6 +40,7 @@ export {
 } from "./imports.js";
 export {
 	buildImportedFunctionDefinitions,
+	buildImportedValueTypes,
 	buildLibraryFunctionDefinitions,
 	buildLibraryFunctionReturnTypeResolver,
 	buildLibraryFunctionReturnTypes,

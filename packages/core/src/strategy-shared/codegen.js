@@ -1,4 +1,8 @@
-import { collectNullNarrowing, resolveProjectTypes } from "../checker/index.js";
+import {
+	buildImportedValueTypes,
+	collectNullNarrowing,
+	resolveProjectTypes,
+} from "../checker/index.js";
 import { AST_NODE } from "../constants.js";
 import { renderAssignmentExpression } from "./assignment-render.js";
 import { transformClosureFactories } from "./closures.js";
@@ -38,6 +42,27 @@ const SOFTWARE_FLOAT64_MODE = "software";
 
 const isSoftwareFloat64 = (platform) => {
 	return platform?.float64 === SOFTWARE_FLOAT64_MODE;
+};
+
+const collectEnumTypeNames = (libraryEnumInfo) => {
+	const enumTypeNames = new Set();
+	for (const info of Object.values(libraryEnumInfo ?? {})) {
+		for (const name of info.typeNames ?? []) {
+			enumTypeNames.add(name);
+		}
+	}
+	return enumTypeNames;
+};
+
+const makeResolveImportedType = (ast, libraryTypes, libraryEnumInfo) => {
+	const importedNameTypes = buildImportedValueTypes(
+		ast,
+		libraryTypes,
+		collectEnumTypeNames(libraryEnumInfo),
+	);
+	return (name) => {
+		return importedNameTypes[name] ?? null;
+	};
 };
 
 export const generateCode = ({
@@ -119,6 +144,11 @@ export const generateCode = ({
 		ownedFieldTypes,
 	);
 
+	const resolveImportedType = makeResolveImportedType(
+		ast,
+		libraryTypes,
+		libraryEnumInfo,
+	);
 	const { variableTypes, userFunctionReturnTypes, resolveCallType } =
 		resolveProjectTypes(
 			ast,
@@ -127,6 +157,7 @@ export const generateCode = ({
 			wordSize,
 			objectTypes,
 			(name) => libFunctionDefinitions[name],
+			resolveImportedType,
 		);
 
 	const { anonymousObjectTypes, userObjectMethods, closureFactoryTypes } =
@@ -168,6 +199,7 @@ export const generateCode = ({
 		currentNamespace: namespace,
 		objectHandlePredicate: isObjectHandleKey,
 		libraryFreeMethodTypes,
+		resolveImportedType,
 		resolveLibraryEnumMember: makeLibraryEnumMemberResolver(libraryModules),
 		renderFunctionExpression,
 		renderHoistedFunctionExpression,

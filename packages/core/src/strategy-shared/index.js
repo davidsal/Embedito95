@@ -59,6 +59,7 @@ export {
 } from "./main-entry.js";
 export {
 	extractUsedLibraries,
+	filterLocalModuleLibraryTypes,
 	generateInlinedSetupBody,
 	generateLibraryIncludes,
 	indentBlock,

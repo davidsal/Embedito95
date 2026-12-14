@@ -1,6 +1,8 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { getImportEffectiveName } from "../checker/imports.js";
+import { buildLibraryFunctionDefinitions } from "../checker/library-types.js";
+import { resolveDefinitionReturnType } from "../checker/overloads.js";
 import {
 	AST_NODE,
 	E95_EXTENSION,
@@ -177,10 +179,46 @@ const resolveImportedType = (importedTypes, name) => {
 	return importedTypes.get(name) ?? null;
 };
 
+const buildModuleFunctionDefinitions = (info, libraries, byPath) => {
+	const libraryFunctions = { ...(libraries?.libraryFunctions ?? {}) };
+	for (const imported of info.imports) {
+		if (!imported.path) {
+			continue;
+		}
+		const dependency = byPath.get(imported.path);
+		if (!dependency?.functions) {
+			continue;
+		}
+		libraryFunctions[imported.source] = dependency.functions;
+	}
+	return buildLibraryFunctionDefinitions(libraryFunctions, info.ast);
+};
+
+const makeInitializerTypeResolver = (definitions) => {
+	return (initializer) => {
+		if (initializer?.type !== AST_NODE.callExpression) {
+			return null;
+		}
+		if (initializer.callee?.type !== AST_NODE.identifier) {
+			return null;
+		}
+		const definition = definitions[initializer.callee.name];
+		if (!definition) {
+			return null;
+		}
+		return resolveDefinitionReturnType(definition, [], 0);
+	};
+};
+
 const populateModuleInfo = (info, libraries, byPath) => {
 	const libraryEnumInfo = {};
 	const libraryObjectTypes = {};
 	const { importedEnums, importedTypes } = buildImportTypeMaps(
+		info,
+		libraries,
+		byPath,
+	);
+	const functionDefinitions = buildModuleFunctionDefinitions(
 		info,
 		libraries,
 		byPath,
@@ -198,6 +236,7 @@ const populateModuleInfo = (info, libraries, byPath) => {
 				importedEnums,
 			),
 			importedTypeResolver: resolveImportedType.bind(null, importedTypes),
+			initializerTypeResolver: makeInitializerTypeResolver(functionDefinitions),
 		},
 	);
 	info.exports = exportNames;

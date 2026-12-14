@@ -123,6 +123,7 @@ export const resolveProjectTypes = (
 	wordSize,
 	objectTypes,
 	resolveLibraryFunction = null,
+	resolveImportedType = null,
 ) => {
 	const makeResolver = (callTypes) => {
 		return (name, argumentTypes = []) => {
@@ -139,6 +140,7 @@ export const resolveProjectTypes = (
 		objectTypes,
 		resolveLibraryFunction,
 		narrowingRegions,
+		resolveImportedType,
 	);
 	let userFunctionReturnTypes = collectUserFunctionReturnTypes(
 		ast,
@@ -158,6 +160,7 @@ export const resolveProjectTypes = (
 		objectTypes,
 		resolveLibraryFunction,
 		narrowingRegions,
+		resolveImportedType,
 	);
 	userFunctionReturnTypes = collectUserFunctionReturnTypes(
 		ast,
@@ -177,6 +180,7 @@ export const resolveProjectTypes = (
 		objectTypes,
 		resolveLibraryFunction,
 		narrowingRegions,
+		resolveImportedType,
 	);
 
 	return {

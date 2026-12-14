@@ -106,7 +106,11 @@ const handleCollectEnter = (state, node) => {
 			node,
 			state.wordType,
 			(resolvedName) => {
-				return resolveTypeInStack(state.scopeStack, resolvedName);
+				const scoped = resolveTypeInStack(state.scopeStack, resolvedName);
+				if (scoped !== undefined) {
+					return scoped;
+				}
+				return state.resolveImportedType?.(resolvedName);
 			},
 			state.resolveCallType,
 			state.wordSize,
@@ -139,7 +143,11 @@ const resolveScopedType = (state, name, location) => {
 			return scoped;
 		}
 	}
-	return state.flatTypes.get(name);
+	const flat = state.flatTypes.get(name);
+	if (flat !== undefined) {
+		return flat;
+	}
+	return state.resolveImportedType?.(name);
 };
 
 export const collectVariableTypes = (
@@ -150,6 +158,7 @@ export const collectVariableTypes = (
 	objectTypes,
 	resolveImportedFunction = null,
 	narrowingRegions = null,
+	resolveImportedType = null,
 ) => {
 	const state = {
 		ast,
@@ -159,6 +168,7 @@ export const collectVariableTypes = (
 		objectTypes,
 		resolveImportedFunction,
 		narrowingRegions,
+		resolveImportedType,
 		flatTypes: new Map(),
 		rootScope: createScope(null, ast.loc ?? null),
 		scopeStack: [],
