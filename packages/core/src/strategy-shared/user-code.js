@@ -39,7 +39,9 @@ const renderUserFunctionDeclaration = (
 	if (declaration.init?.type !== AST_NODE.functionExpression) {
 		return null;
 	}
-	if (declaration.id.name === "setup" || declaration.id.name === "main") {
+	const isEntryFunction =
+		declaration.id.name === "setup" || declaration.id.name === "main";
+	if (isEntryFunction && !renderContext.currentNamespace) {
 		return null;
 	}
 	if (closureFactoryNames.has(declaration.id.name)) {

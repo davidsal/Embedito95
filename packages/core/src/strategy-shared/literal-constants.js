@@ -1,6 +1,7 @@
 import {
 	collectFunctionDeclarations,
 	decodeFunctionType,
+	getImportEffectiveName,
 	inferLiteralType,
 	isNullableType,
 	isObjectShapeType,
@@ -42,8 +43,37 @@ export const findDeclarationByName = (ast, name) => {
 	return null;
 };
 
-export const extractLiteralConstants = (ast, variableTypes, renderContext) => {
+const collectImportedConstantTypes = (ast, libraryTypes) => {
+	const importedTypes = new Map();
+	if (!libraryTypes) {
+		return importedTypes;
+	}
+	for (const statement of ast.body) {
+		if (statement.type !== AST_NODE.importDeclaration) {
+			continue;
+		}
+		const types = libraryTypes[statement.source];
+		if (!types) {
+			continue;
+		}
+		for (const specifier of statement.specifiers) {
+			const typeName = types[specifier.name];
+			if (typeName !== undefined) {
+				importedTypes.set(getImportEffectiveName(specifier), typeName);
+			}
+		}
+	}
+	return importedTypes;
+};
+
+export const extractLiteralConstants = (
+	ast,
+	variableTypes,
+	renderContext,
+	libraryTypes = null,
+) => {
 	const constants = [];
+	const importedConstantTypes = collectImportedConstantTypes(ast, libraryTypes);
 
 	for (const statement of ast.body) {
 		if (statement.type !== AST_NODE.variableDeclaration) {
@@ -60,6 +90,11 @@ export const extractLiteralConstants = (ast, variableTypes, renderContext) => {
 		const resolvedType = variableTypes
 			? variableTypes.get(declaration.id.name)
 			: null;
+		const importedType =
+			!resolvedType && initializer?.type === AST_NODE.identifier
+				? (importedConstantTypes.get(initializer.name) ?? null)
+				: null;
+		const effectiveType = resolvedType ?? importedType;
 
 		if (
 			initializer?.type === AST_NODE.arrayLiteral ||
@@ -79,8 +114,8 @@ export const extractLiteralConstants = (ast, variableTypes, renderContext) => {
 			initializer.type !== AST_NODE.functionExpression
 		) {
 			const floatContext =
-				resolvedType === DATA_TYPE.f32 || resolvedType === DATA_TYPE.f64
-					? resolvedType
+				effectiveType === DATA_TYPE.f32 || effectiveType === DATA_TYPE.f64
+					? effectiveType
 					: null;
 			const resolved = evaluateConstant(ast, initializer, floatContext);
 
@@ -122,7 +157,7 @@ export const extractLiteralConstants = (ast, variableTypes, renderContext) => {
 			line: statement.loc?.start?.line,
 			type:
 				declaration.id?.typeAnnotation?.type ??
-				resolvedType ??
+				effectiveType ??
 				(initializer?.type === AST_NODE.literal
 					? statement.kind === CONST_KIND &&
 						typeof initializer.value === "number" &&
@@ -155,7 +190,7 @@ const resolveConstantRaw = (constant, constantCType, float64Software) => {
 // (or the platform word type when unannotated). A nullable annotation
 // (`T | null`) lowers to `nullable<T>` and wraps its init the same way a local
 // declaration does: `{ true, zero }` for `null`, `{ false, value }` otherwise.
-const renderLetConstant = (constant, wordCType, renderContext) => {
+const resolveLetConstantType = (constant, wordCType, renderContext) => {
 	const nullable = isNullableType(constant.type);
 	const entry = nullable
 		? resolveOptionalEntry(constant.type, renderContext)
@@ -163,7 +198,31 @@ const renderLetConstant = (constant, wordCType, renderContext) => {
 	const cType = nullable
 		? optionalName(entry.ctype)
 		: (DATA_TYPE_TO_C_TYPE[constant.type] ?? wordCType);
-	const storedCType = nullable ? entry.ctype : cType;
+	return {
+		nullable,
+		entry,
+		cType,
+		storedCType: nullable ? entry.ctype : cType,
+	};
+};
+
+const resolveConstantCType = (constant, userTypeNames, importNamespaces) => {
+	return (
+		DATA_TYPE_TO_C_TYPE[constant.type] ??
+		(userTypeNames?.has(constant.type)
+			? constant.type
+			: importNamespaces?.has(constant.type)
+				? `${importNamespaces.get(constant.type)}::${constant.type}`
+				: resolveLiteralCType(constant.value))
+	);
+};
+
+const renderLetConstant = (constant, wordCType, renderContext) => {
+	const { nullable, entry, cType, storedCType } = resolveLetConstantType(
+		constant,
+		wordCType,
+		renderContext,
+	);
 	const rendered =
 		storedCType === STRING_C_TYPE
 			? `core_string::String(${JSON.stringify(decodeEscapes(constant.raw))})`
@@ -234,13 +293,11 @@ export const renderLiteralConstant = (
 		}
 	}
 
-	const constantCType =
-		DATA_TYPE_TO_C_TYPE[constant.type] ??
-		(userTypeNames?.has(constant.type)
-			? constant.type
-			: importNamespaces?.has(constant.type)
-				? `${importNamespaces.get(constant.type)}::${constant.type}`
-				: resolveLiteralCType(constant.value));
+	const constantCType = resolveConstantCType(
+		constant,
+		userTypeNames,
+		importNamespaces,
+	);
 
 	if (constantCType === "char") {
 		return `const char ${constant.name} = '${constant.raw}';`;
@@ -263,4 +320,59 @@ export const renderLiteralConstant = (
 	const constPrefix = isObject ? "" : "const ";
 
 	return `${constPrefix}${constantCType} ${constant.name} = ${raw};`;
+};
+
+// Namespace-scope bindings that lower to mutable C++ storage (handles, value
+// structs, function pointers, arrays, `let`) cannot be defined in a header that
+// several translation units include: each TU would emit the same symbol and the
+// linker would report multiple definitions. For split libraries/modules the
+// header carries an `extern` declaration and the `.cpp` the single definition.
+// `const` scalars/enums/strings have internal linkage and stay defined in the
+// header. Returns null when the binding belongs in the header as a definition.
+export const renderLiteralConstantDeclaration = (
+	constant,
+	wordCType,
+	userTypeNames,
+	importNamespaces = null,
+	objectTypeNames = null,
+	renderContext = null,
+) => {
+	if (constant.kind === "let") {
+		const { cType } = resolveLetConstantType(
+			constant,
+			wordCType,
+			renderContext,
+		);
+		return `extern ${cType} ${constant.name};`;
+	}
+
+	const functionType = decodeFunctionType(constant.type);
+	if (functionType && renderContext) {
+		return `extern ${renderDecodedFunctionPointer(constant.name, functionType, renderContext.toCType)};`;
+	}
+
+	if (renderContext?.isObjectHandle?.(constant.type)) {
+		return `extern ${renderContext.toCType(constant.type)} ${constant.name};`;
+	}
+
+	if (isObjectShapeType(constant.type)) {
+		const structName = renderContext?.toCType(constant.type);
+		if (structName) {
+			return `extern ${structName} ${constant.name};`;
+		}
+	}
+
+	const constantCType = resolveConstantCType(
+		constant,
+		userTypeNames,
+		importNamespaces,
+	);
+	if (
+		constantCType === "char" ||
+		constantCType === "core_string::String" ||
+		!objectTypeNames?.has(constant.type)
+	) {
+		return null;
+	}
+	return `extern ${constantCType} ${constant.name};`;
 };

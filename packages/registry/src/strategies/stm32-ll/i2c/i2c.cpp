@@ -47,6 +47,9 @@ static const I2CConfig *findI2CConfig(I2C_TypeDef *i2c) {
 _e95_replace_i2cSlave
 
 void I2CBus::initialize() const {
+	if (!isValid()) {
+		return;
+	}
 	const I2CConfig *config = findI2CConfig(body_->handle);
 	if (!config) {
 		return;
@@ -86,6 +89,9 @@ void I2CBus::initialize() const {
 }
 
 void I2CBus::setClock(u32 frequency) const {
+	if (!isValid()) {
+		return;
+	}
 	LL_I2C_Disable(body_->handle);
 
 	if (frequency >= I2C_FAST_CLOCK) {
@@ -151,6 +157,9 @@ static I2CStatus transmitTransaction(
 }
 
 void I2CBus::close() const {
+	if (!isValid()) {
+		return;
+	}
 	body_->writeActive = false;
 	body_->writeLength = 0;
 	body_->writeOverflowed = false;
@@ -166,6 +175,9 @@ void I2CBus::close() const {
 }
 
 void I2CBus::beginWrite(u8 address) const {
+	if (!isValid()) {
+		return;
+	}
 	body_->writeAddress = address;
 	body_->writeLength = 0;
 	body_->writeOverflowed = false;
@@ -173,6 +185,9 @@ void I2CBus::beginWrite(u8 address) const {
 }
 
 void I2CBus::sendByte(u8 value) const {
+	if (!isValid()) {
+		return;
+	}
 	if (!body_->writeActive) {
 		return;
 	}
@@ -185,6 +200,9 @@ void I2CBus::sendByte(u8 value) const {
 }
 
 I2CStatus I2CBus::endWrite() const {
+	if (!isValid()) {
+		return I2CStatus::OTHER;
+	}
 	if (!body_->writeActive) {
 		return I2CStatus::OTHER;
 	}
@@ -209,6 +227,9 @@ void I2CBus::write(u8 address, const core_array::Array<u8> &data) const {
 }
 
 u8 I2CBus::requestFrom(u8 address, u8 quantity) {
+	if (!isValid()) {
+		return 0;
+	}
 	body_->readBuffer.truncate(I2C_EMPTY_BYTE);
 	body_->readBuffer.reserve(quantity);
 	body_->readIndex = 0;
@@ -234,6 +255,9 @@ u8 I2CBus::requestFrom(u8 address, u8 quantity) {
 }
 
 u8 I2CBus::read() {
+	if (!isValid()) {
+		return 0;
+	}
 	if (body_->readIndex >= body_->readBuffer.length()) {
 		return I2C_EMPTY_BYTE;
 	}
@@ -243,10 +267,16 @@ u8 I2CBus::read() {
 }
 
 u8 I2CBus::available() const {
+	if (!isValid()) {
+		return 0;
+	}
 	return (u8)(body_->readBuffer.length() - body_->readIndex);
 }
 
 void I2CBus::initializeSlave(u8 address) const {
+	if (!isValid()) {
+		return;
+	}
 	if (address > I2C_MAX_SLAVE_ADDRESS) {
 		return;
 	}
@@ -279,16 +309,25 @@ void I2CBus::initializeSlave(u8 address) const {
 }
 
 void I2CBus::onReceive(void (*handler)()) const {
+	if (!isValid()) {
+		return;
+	}
 	body_->receiveHandler = handler;
 	i2c_detail::setActiveSlave(body_.pointer());
 }
 
 void I2CBus::onRequest(void (*handler)()) const {
+	if (!isValid()) {
+		return;
+	}
 	body_->requestHandler = handler;
 	i2c_detail::setActiveSlave(body_.pointer());
 }
 
 void I2CBus::sendResponse(const core_array::Array<u8> &data) const {
+	if (!isValid()) {
+		return;
+	}
 	if (!body_->requestActive) {
 		return;
 	}

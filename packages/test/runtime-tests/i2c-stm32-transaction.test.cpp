@@ -146,8 +146,44 @@ static void scenarioCloseDiscardsOpenTransaction() {
 	CHECK(e95I2cTransmittedBytes[0] == 42);
 }
 
+static const u8 INVALID_I2C_SELECTOR = 99;
+static const u32 CLOCK_FREQUENCY = 100000;
+static const u8 REQUEST_QUANTITY = 2;
+
+static void scenarioInvalidSelectorReturnsInactiveHandle() {
+	resetHardware();
+	core_i2c::I2CBus bus =
+		core_i2c::getI2C((core_i2c::I2C)INVALID_I2C_SELECTOR);
+
+	CHECK(!bus.isValid());
+	bus.initialize();
+	bus.setClock(CLOCK_FREQUENCY);
+	bus.beginWrite(DEVICE_ADDRESS);
+	bus.sendByte(REGISTER_ADDRESS);
+	CHECK(bus.endWrite() == core_i2c::I2CStatus::OTHER);
+	CHECK(bus.requestFrom(DEVICE_ADDRESS, REQUEST_QUANTITY) == 0);
+	CHECK(bus.read() == 0);
+	CHECK(bus.available() == 0);
+
+	core_array::Array<u8> data;
+	data.push(REGISTER_ADDRESS);
+	bus.write(DEVICE_ADDRESS, data);
+	bus.initializeSlave(DEVICE_ADDRESS);
+	bus.onReceive(nullptr);
+	bus.onRequest(nullptr);
+	bus.sendResponse(data);
+	bus.close();
+
+	CHECK(e95I2cStartCount == 0);
+	CHECK(e95I2cStopCount == 0);
+	CHECK(e95I2cEnableCount == 0);
+	CHECK(e95I2cDisableCount == 0);
+	CHECK(e95I2cTransmittedByteCount == 0);
+}
+
 int main() {
 	scenarioWritesStepByStep();
+	scenarioInvalidSelectorReturnsInactiveHandle();
 	scenarioReportsAddressNack();
 	scenarioReportsDataNack();
 	scenarioCapsTransactionAtCapacity();

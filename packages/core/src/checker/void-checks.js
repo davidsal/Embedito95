@@ -81,9 +81,7 @@ const resolveFunctionTypeReturn = (state, callNode) => {
 		state.wordSize,
 		state.objectTypes,
 		(referenceName) => {
-			return state.functionDefinitions[
-				state.resolveImportedName(referenceName)
-			];
+			return state.functionDefinitions[referenceName];
 		},
 		callNode.callee.loc,
 	);

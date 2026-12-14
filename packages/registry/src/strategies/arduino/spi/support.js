@@ -37,7 +37,7 @@ const buildSpiSupport = (spi) => {
 		"inline SpiBus getSPI(SPI selector) {",
 		"\tswitch (selector) {",
 		cases,
-		`\t\tdefault:\n\t\t\treturn SpiBus();`,
+		`\t\tdefault:\n\t\t\t// An unknown selector yields an inactive handle (isValid() reports false).\n\t\t\treturn SpiBus();`,
 		"\t}",
 		"}",
 	);

@@ -200,6 +200,8 @@ const processVariableDeclaration = (
 	types,
 	libraryEnumInfo,
 	allowWidthFamilies,
+	enumMemberResolver,
+	importedTypeResolver,
 ) => {
 	const declaration = statement.declarations?.[0];
 
@@ -219,6 +221,7 @@ const processVariableDeclaration = (
 				defaultValue: param.defaultValue ?? null,
 			})),
 			returnType: declaration.init.returnType?.name ?? DATA_TYPE.void,
+			async: declaration.init.async === true,
 		};
 		const signatures = allowWidthFamilies
 			? expandWidthFamilySignature(signature)
@@ -232,19 +235,33 @@ const processVariableDeclaration = (
 				params: firstSignature.params,
 				returnType: firstSignature.returnType,
 				signatures,
+				async: firstSignature.async === true,
 			};
 		}
 	} else {
 		const enumInfo = libraryEnumInfo[packageName];
-		const isEnumMemberInit =
-			declaration.init?.type === AST_NODE.memberExpression &&
-			enumInfo?.members?.[declaration.init.property?.name];
+		const init = declaration.init;
+		const isMemberInit = init?.type === AST_NODE.memberExpression;
+		const propertyName = isMemberInit ? init.property?.name : null;
+		const localEnumType = isMemberInit
+			? enumInfo?.members?.[propertyName]
+			: null;
+		const importedEnumType =
+			isMemberInit && !localEnumType && enumMemberResolver
+				? enumMemberResolver(init.object?.name, propertyName)
+				: null;
+		const importedType =
+			init?.type === AST_NODE.identifier && importedTypeResolver
+				? importedTypeResolver(init.name)
+				: null;
 
 		types[name] =
 			declaration.id.typeAnnotation?.type ??
-			(isEnumMemberInit
-				? enumInfo.members[declaration.init.property.name]
-				: (inferType(declaration.init) ?? UNKNOWN));
+			localEnumType ??
+			importedEnumType ??
+			importedType ??
+			inferType(init) ??
+			UNKNOWN;
 	}
 };
 
@@ -298,6 +315,8 @@ export const processLibraryAST = (
 		onlyExported = false,
 		comments = [],
 		allowWidthFamilies = false,
+		enumMemberResolver = null,
+		importedTypeResolver = null,
 	} = options;
 	const exportNames = [];
 	const functions = {};
@@ -328,6 +347,8 @@ export const processLibraryAST = (
 				types,
 				libraryEnumInfo,
 				allowWidthFamilies,
+				enumMemberResolver,
+				importedTypeResolver,
 			);
 			continue;
 		}

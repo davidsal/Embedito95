@@ -38,7 +38,7 @@ const buildI2CSupport = (i2c) => {
 		"inline I2CBus getI2C(I2C selector) {",
 		"\tswitch (selector) {",
 		cases,
-		`\t\tdefault:\n\t\t\treturn I2CBus();`,
+		`\t\tdefault:\n\t\t\t// An unknown selector yields an inactive handle (isValid() reports false).\n\t\t\treturn I2CBus();`,
 		"\t}",
 		"}",
 	);

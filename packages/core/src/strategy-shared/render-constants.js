@@ -7,10 +7,12 @@ import {
 import {
 	extractLiteralConstants,
 	renderLiteralConstant,
+	renderLiteralConstantDeclaration,
 } from "./literal-constants.js";
 
 const collectArrayDeclarations = (ast, renderContext) => {
-	const arrayDeclarations = [];
+	const definitions = [];
+	const declarations = [];
 	for (const statement of ast.body) {
 		if (statement.type !== AST_NODE.variableDeclaration) {
 			continue;
@@ -32,14 +34,19 @@ const collectArrayDeclarations = (ast, renderContext) => {
 			),
 			capacity: null,
 		};
+		const renderedLines = [];
 		renderArrayDeclaration(
 			declaration,
 			arrayInfo,
 			renderContext,
-			arrayDeclarations,
+			renderedLines,
+		);
+		definitions.push(...renderedLines);
+		declarations.push(
+			`extern core_array::Array<${renderContext.toCType(arrayInfo.elementType)}> ${declaration.id.name};`,
 		);
 	}
-	return arrayDeclarations;
+	return { definitions, declarations };
 };
 
 const renderConstantDeclarations = (
@@ -52,22 +59,49 @@ const renderConstantDeclarations = (
 	objectTypeNames,
 	renderContext,
 ) => {
-	return [
-		...orderedConstants.map((constant) => {
-			return renderLiteralConstant(
-				constant,
-				wordCType,
-				flashStrings,
-				userTypeNames,
-				importNamespaces,
-				objectTypeNames,
-				renderContext,
-			);
-		}),
-		...arrayDeclarations,
-	]
-		.filter(Boolean)
-		.join("\n");
+	const definitions = [];
+	const headerDeclarations = [];
+	const sourceDefinitions = [];
+
+	for (const constant of orderedConstants) {
+		const definition = renderLiteralConstant(
+			constant,
+			wordCType,
+			flashStrings,
+			userTypeNames,
+			importNamespaces,
+			objectTypeNames,
+			renderContext,
+		);
+		const declaration = renderLiteralConstantDeclaration(
+			constant,
+			wordCType,
+			userTypeNames,
+			importNamespaces,
+			objectTypeNames,
+			renderContext,
+		);
+		if (!definition) {
+			continue;
+		}
+		definitions.push(definition);
+		if (declaration) {
+			headerDeclarations.push(declaration);
+			sourceDefinitions.push(definition);
+		} else {
+			headerDeclarations.push(definition);
+		}
+	}
+
+	definitions.push(...arrayDeclarations.definitions);
+	headerDeclarations.push(...arrayDeclarations.declarations);
+	sourceDefinitions.push(...arrayDeclarations.definitions);
+
+	return {
+		constantDeclarations: definitions.join("\n"),
+		constantHeaderDeclarations: headerDeclarations.join("\n"),
+		constantSourceDefinitions: sourceDefinitions.join("\n"),
+	};
 };
 
 export const renderConstantsAndArrays = (
@@ -79,15 +113,17 @@ export const renderConstantsAndArrays = (
 	userTypeNames,
 	importNamespaces,
 	objectTypes,
+	libraryTypes = null,
 ) => {
 	const orderedConstants = extractLiteralConstants(
 		ast,
 		variableTypes,
 		renderContext,
+		libraryTypes,
 	);
 	const arrayDeclarations = collectArrayDeclarations(ast, renderContext);
 	const objectTypeNames = new Set(Object.keys(objectTypes));
-	const constantDeclarations = renderConstantDeclarations(
+	return renderConstantDeclarations(
 		orderedConstants,
 		arrayDeclarations,
 		wordCType,
@@ -97,6 +133,4 @@ export const renderConstantsAndArrays = (
 		objectTypeNames,
 		renderContext,
 	);
-
-	return { constantDeclarations };
 };

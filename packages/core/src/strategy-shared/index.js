@@ -7,7 +7,11 @@ export {
 	EVENT_LOOP_NAME,
 	EVENT_LOOP_RETAINED_HOLE_LIMIT,
 } from "./async-constants.js";
-export { buildAsyncIntermediate } from "./async-intermediate.js";
+export {
+	buildAsyncIntermediate,
+	containsAsyncUsage,
+} from "./async-intermediate.js";
+export { buildAsyncProjectIntermediate } from "./async-project-intermediate.js";
 export { resolveWordCType } from "./c-types.js";
 export { generateCode } from "./codegen.js";
 export { renderLibraryBuildArtifacts } from "./collections.js";

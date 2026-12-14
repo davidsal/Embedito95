@@ -106,15 +106,15 @@ const resolveCallReceiverType = (context, node) => {
 
 const resolveCallExpressionType = (context, node) => {
 	if (node.callee?.type === AST_NODE.identifier) {
-		const resolvedName = context.resolveImportedName(node.callee.name);
+		const name = node.callee.name;
 		const argumentTypes = (node.arguments ?? []).map((argument) => {
 			return resolveCheckExpressionType(context, argument);
 		});
-		const callType = context.resolveCallType?.(resolvedName, argumentTypes);
+		const callType = context.resolveCallType?.(name, argumentTypes);
 		if (callType) {
 			return callType;
 		}
-		const definition = context.functionDefinitions[resolvedName];
+		const definition = context.functionDefinitions[name];
 
 		if (definition?.returnType) {
 			return definition.returnType;

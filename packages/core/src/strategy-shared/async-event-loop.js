@@ -46,11 +46,25 @@ const DISPATCH_CASE_INDENT = INDENT.repeat(5);
 const DISPATCH_BODY_INDENT = INDENT.repeat(6);
 const DISPATCH_CLOSE_INDENT = INDENT.repeat(4);
 
+export const getHandleMemberName = (handle) => {
+	return handle.memberName ?? toUpperSnakeCase(handle.name);
+};
+
+export const getHandleHandlerProperty = (handle) => {
+	return handle.handlerProperty ?? toHandlerPropertyName(handle.name);
+};
+
+const getHandleHandlerName = (handle) => {
+	return handle.handlerName ?? toHandlerFunctionName(handle.name);
+};
+
 const buildDispatchCase = (handle, isEntry) => {
-	const memberName = toUpperSnakeCase(handle.name);
-	const handlerName = isEntry
-		? `${HANDLERS_NAME}.${toHandlerPropertyName(handle.name)}`
-		: toHandlerFunctionName(handle.name);
+	const memberName = getHandleMemberName(handle);
+	const handlerProperty = handle.handlerProperty ?? null;
+	const handlerName =
+		isEntry || handlerProperty
+			? `${HANDLERS_NAME}.${handlerProperty ?? getHandleHandlerProperty(handle)}`
+			: getHandleHandlerName(handle);
 	return `${DISPATCH_CASE_INDENT}case ${ASYNC_ENUM_NAME}.${memberName}:\n${DISPATCH_BODY_INDENT}${handlerName}(${TASK_ITEM_PARAMETER_NAME})\n${DISPATCH_BODY_INDENT}break`;
 };
 
@@ -215,7 +229,7 @@ const buildEventLoopSource = (handles, entryNames, exitWhenIdle) => {
 const buildHandlersTypeSource = (entryHandles) => {
 	const members = entryHandles
 		.map((handle) => {
-			const propertyName = toHandlerPropertyName(handle.name);
+			const propertyName = getHandleHandlerProperty(handle);
 			return `${INDENT}${propertyName}: (${TASK_ITEM_PARAMETER_NAME}: ${ASYNC_TASK_ITEM_TYPE_NAME}) => void`;
 		})
 		.join("\n");
@@ -225,8 +239,9 @@ const buildHandlersTypeSource = (entryHandles) => {
 const buildHandlersObjectSource = (entryHandles) => {
 	const properties = entryHandles
 		.map((handle) => {
-			const handleName = toHandlerFunctionName(handle.name);
-			return `${INDENT}${toHandlerPropertyName(handle.name)}: ${handleName}`;
+			const handleName =
+				handle.handlerReferenceName ?? getHandleHandlerName(handle);
+			return `${INDENT}${getHandleHandlerProperty(handle)}: ${handleName}`;
 		})
 		.join(",\n");
 	return `{\n${properties}\n}`;
@@ -297,8 +312,7 @@ const insertHandlersTypeNode = (ast, handlersType) => {
 	ast.body.splice(typeIndex + 1, 0, handlersType);
 };
 
-export const injectEventLoop = (
-	ast,
+export const buildEventLoopProgramNodes = (
 	entryHandles,
 	libraryHandles,
 	options = {},
@@ -314,12 +328,30 @@ export const injectEventLoop = (
 		buildEventLoopSource(handles, entryNames, exitWhenIdle),
 	);
 	const [handlersType] = parseStatements(buildHandlersTypeSource(entryHandles));
+	return { eventLoop, handlersType };
+};
+
+export const appendEventLoopCallToMain = (ast, entryHandles) => {
 	const callStatements = parseStatements(
 		buildEventLoopCallSource(entryHandles),
 	);
 	const mainDeclaration = findMainDeclaration(ast);
-
 	appendEventLoopCall(mainDeclaration, callStatements);
+	return callStatements;
+};
+
+export const injectEventLoop = (
+	ast,
+	entryHandles,
+	libraryHandles,
+	options = {},
+) => {
+	const { eventLoop, handlersType } = buildEventLoopProgramNodes(
+		entryHandles,
+		libraryHandles,
+		options,
+	);
+	appendEventLoopCallToMain(ast, entryHandles);
 	insertEventLoopNode(ast, eventLoop);
 	insertHandlersTypeNode(ast, handlersType);
 

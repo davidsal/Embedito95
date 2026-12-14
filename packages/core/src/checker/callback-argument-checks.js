@@ -130,10 +130,8 @@ const pushSignatureMismatch = (
 };
 
 const checkNamedCallbackArgument = (state, argument, param, expected) => {
-	const resolvedName =
-		state.resolveImportedName?.(argument.name) ?? argument.name;
 	const functionNode = findUserFunctionNode(state, argument.name);
-	const definition = state.functionDefinitions?.[resolvedName];
+	const definition = state.functionDefinitions?.[argument.name];
 	if (!functionNode && !definition) {
 		if (state.defined?.has(argument.name)) {
 			state.errors.push(

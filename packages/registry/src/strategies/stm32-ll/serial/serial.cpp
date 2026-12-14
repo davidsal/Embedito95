@@ -77,6 +77,12 @@ static void _e95_transmitSignedDecimal(USART_TypeDef *serial, i64 value) {
 }
 
 nullable<u8> SerialPort::read() const {
+	if (!isValid()) {
+		nullable<u8> result;
+		result.isNull = true;
+		result.value = 0;
+		return result;
+	}
 	if (body_->hasPendingByte) {
 		body_->hasPendingByte = false;
 		nullable<u8> pending;
@@ -91,6 +97,12 @@ nullable<u8> SerialPort::read() const {
 }
 
 nullable<u8> SerialPort::peekByte() const {
+	if (!isValid()) {
+		nullable<u8> result;
+		result.isNull = true;
+		result.value = 0;
+		return result;
+	}
 	serial_detail::peekByteInto(*this, body_->hasPendingByte, body_->pendingByte);
 	nullable<u8> result;
 	result.isNull = !body_->hasPendingByte;
@@ -104,17 +116,26 @@ u16 SerialPort::getWriteSpace() const {
 
 core_array::Array<u8> SerialPort::readBlock(u16 maximum) const {
 	core_array::Array<u8> received;
+	if (!isValid()) {
+		return received;
+	}
 	serial_detail::readBlockInto(*this, received, maximum, body_->readTimeoutMillis, &core_time::getMillis);
 	return received;
 }
 
 core_array::Array<u8> SerialPort::readBlockUntil(u8 terminator, u16 maximum) const {
 	core_array::Array<u8> received;
+	if (!isValid()) {
+		return received;
+	}
 	serial_detail::readBlockUntilInto(*this, received, terminator, maximum, body_->readTimeoutMillis, &core_time::getMillis);
 	return received;
 }
 
 void SerialPort::sendBuffer(const core_array::Array<u8> &data) const {
+	if (!isValid()) {
+		return;
+	}
 	for (u16 index = 0; index < data.length(); index++) {
 		_e95_transmit(body_->handle, data[index]);
 	}
@@ -126,50 +147,83 @@ core_string::String SerialPort::readLine() const {
 
 core_string::String SerialPort::readTextUntil(char terminator) const {
 	core_string::String text;
+	if (!isValid()) {
+		return text;
+	}
 	serial_detail::readLineInto(*this, text, body_->readTimeoutMillis, &core_time::getMillis, terminator);
 	return text;
 }
 
 core_string::String SerialPort::readText() const {
 	core_string::String text;
+	if (!isValid()) {
+		return text;
+	}
 	serial_detail::readTextInto(*this, text, body_->readTimeoutMillis, &core_time::getMillis);
 	return text;
 }
 
 bool SerialPort::findText(const core_string::String &needle) const {
+	if (!isValid()) {
+		return false;
+	}
 	return serial_detail::findTextInto(*this, needle.c_str(), needle.length(), body_->readTimeoutMillis, &core_time::getMillis);
 }
 
 bool SerialPort::findTextUntil(const core_string::String &needle, char terminator) const {
+	if (!isValid()) {
+		return false;
+	}
 	return serial_detail::findTextUntilInto(*this, needle.c_str(), needle.length(), (u8)terminator, true, body_->readTimeoutMillis, &core_time::getMillis);
 }
 
 i32 SerialPort::readInteger() const {
+	if (!isValid()) {
+		return 0;
+	}
 	return serial_detail::readIntegerFrom(*this, body_->readTimeoutMillis, &core_time::getMillis);
 }
 
 f32 SerialPort::readFloat() const {
+	if (!isValid()) {
+		return 0;
+	}
 	return serial_detail::readFloatFrom(*this, body_->readTimeoutMillis, &core_time::getMillis);
 }
 
 void SerialPort::setReadTimeout(u32 milliseconds) const {
+	if (!isValid()) {
+		return;
+	}
 	body_->readTimeoutMillis = milliseconds;
 }
 
 u32 SerialPort::getReadTimeout() const {
+	if (!isValid()) {
+		return 0;
+	}
 	return body_->readTimeoutMillis;
 }
 
 void SerialPort::close() const {
+	if (!isValid()) {
+		return;
+	}
 	LL_USART_Disable(body_->handle);
 }
 
 void SerialPort::flushOutput() const {
+	if (!isValid()) {
+		return;
+	}
 	while (!LL_USART_IsActiveFlag_TC(body_->handle)) {
 	}
 }
 
 void SerialPort::initialize(u32 baudRate) const {
+	if (!isValid()) {
+		return;
+	}
 	const SerialConfig *config = _e95_findSerialConfig(body_->handle);
 	if (!config) {
 		return;
@@ -189,6 +243,9 @@ void SerialPort::initialize(u32 baudRate) const {
 }
 
 void SerialPort::send(const char *data) const {
+	if (!isValid()) {
+		return;
+	}
 	while (*data) {
 		_e95_transmit(body_->handle, (u8)*data);
 		data++;
@@ -200,30 +257,51 @@ void SerialPort::send(const core_string::String &data) const {
 }
 
 void SerialPort::send(char value) const {
+	if (!isValid()) {
+		return;
+	}
 	_e95_transmit(body_->handle, (u8)value);
 }
 
 void SerialPort::send(u8 value) const {
+	if (!isValid()) {
+		return;
+	}
 	_e95_transmitDecimalMagnitude(body_->handle, (u64)value);
 }
 
 void SerialPort::send(i8 value) const {
+	if (!isValid()) {
+		return;
+	}
 	_e95_transmitSignedDecimal(body_->handle, (i64)value);
 }
 
 void SerialPort::send(u16 value) const {
+	if (!isValid()) {
+		return;
+	}
 	_e95_transmitDecimalMagnitude(body_->handle, (u64)value);
 }
 
 void SerialPort::send(i16 value) const {
+	if (!isValid()) {
+		return;
+	}
 	_e95_transmitSignedDecimal(body_->handle, (i64)value);
 }
 
 void SerialPort::send(u32 value) const {
+	if (!isValid()) {
+		return;
+	}
 	_e95_transmitDecimalMagnitude(body_->handle, (u64)value);
 }
 
 void SerialPort::send(i32 value) const {
+	if (!isValid()) {
+		return;
+	}
 	_e95_transmitSignedDecimal(body_->handle, (i64)value);
 }
 
@@ -232,10 +310,16 @@ void SerialPort::send(int value) const {
 }
 
 void SerialPort::send(u64 value) const {
+	if (!isValid()) {
+		return;
+	}
 	_e95_transmitDecimalMagnitude(body_->handle, value);
 }
 
 void SerialPort::send(i64 value) const {
+	if (!isValid()) {
+		return;
+	}
 	_e95_transmitSignedDecimal(body_->handle, value);
 }
 
@@ -250,6 +334,9 @@ void SerialPort::send(f64 value) const {
 }
 
 void SerialPort::sendLine(const char *data) const {
+	if (!isValid()) {
+		return;
+	}
 	send(data);
 	_e95_transmit(body_->handle, (u8)serial_detail::NEWLINE_CHARACTER);
 }
@@ -259,36 +346,57 @@ void SerialPort::sendLine(const core_string::String &data) const {
 }
 
 void SerialPort::sendLine(char value) const {
+	if (!isValid()) {
+		return;
+	}
 	send(value);
 	_e95_transmit(body_->handle, (u8)serial_detail::NEWLINE_CHARACTER);
 }
 
 void SerialPort::sendLine(u8 value) const {
+	if (!isValid()) {
+		return;
+	}
 	send(value);
 	_e95_transmit(body_->handle, (u8)serial_detail::NEWLINE_CHARACTER);
 }
 
 void SerialPort::sendLine(i8 value) const {
+	if (!isValid()) {
+		return;
+	}
 	send(value);
 	_e95_transmit(body_->handle, (u8)serial_detail::NEWLINE_CHARACTER);
 }
 
 void SerialPort::sendLine(u16 value) const {
+	if (!isValid()) {
+		return;
+	}
 	send(value);
 	_e95_transmit(body_->handle, (u8)serial_detail::NEWLINE_CHARACTER);
 }
 
 void SerialPort::sendLine(i16 value) const {
+	if (!isValid()) {
+		return;
+	}
 	send(value);
 	_e95_transmit(body_->handle, (u8)serial_detail::NEWLINE_CHARACTER);
 }
 
 void SerialPort::sendLine(u32 value) const {
+	if (!isValid()) {
+		return;
+	}
 	send(value);
 	_e95_transmit(body_->handle, (u8)serial_detail::NEWLINE_CHARACTER);
 }
 
 void SerialPort::sendLine(i32 value) const {
+	if (!isValid()) {
+		return;
+	}
 	send(value);
 	_e95_transmit(body_->handle, (u8)serial_detail::NEWLINE_CHARACTER);
 }
@@ -298,21 +406,33 @@ void SerialPort::sendLine(int value) const {
 }
 
 void SerialPort::sendLine(u64 value) const {
+	if (!isValid()) {
+		return;
+	}
 	send(value);
 	_e95_transmit(body_->handle, (u8)serial_detail::NEWLINE_CHARACTER);
 }
 
 void SerialPort::sendLine(i64 value) const {
+	if (!isValid()) {
+		return;
+	}
 	send(value);
 	_e95_transmit(body_->handle, (u8)serial_detail::NEWLINE_CHARACTER);
 }
 
 void SerialPort::sendLine(f32 value) const {
+	if (!isValid()) {
+		return;
+	}
 	send(value);
 	_e95_transmit(body_->handle, (u8)serial_detail::NEWLINE_CHARACTER);
 }
 
 void SerialPort::sendLine(f64 value) const {
+	if (!isValid()) {
+		return;
+	}
 	send(value);
 	_e95_transmit(body_->handle, (u8)serial_detail::NEWLINE_CHARACTER);
 }
@@ -342,16 +462,25 @@ void SerialPort::send(nullable<core_string::String> value) const {
 }
 
 void SerialPort::sendLine(nullable<u8> value) const {
+	if (!isValid()) {
+		return;
+	}
 	send(value);
 	_e95_transmit(body_->handle, (u8)serial_detail::NEWLINE_CHARACTER);
 }
 
 void SerialPort::sendLine(nullable<char> value) const {
+	if (!isValid()) {
+		return;
+	}
 	send(value);
 	_e95_transmit(body_->handle, (u8)serial_detail::NEWLINE_CHARACTER);
 }
 
 void SerialPort::sendLine(nullable<core_string::String> value) const {
+	if (!isValid()) {
+		return;
+	}
 	send(value);
 	_e95_transmit(body_->handle, (u8)serial_detail::NEWLINE_CHARACTER);
 }

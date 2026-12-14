@@ -28,6 +28,10 @@ static const u32 CLOCK_OVERSHOOT_STEPS = 2;
 static const f32 EXPECTED_FLOAT_VALUE = 1500.0f;
 static const char EXPECTED_TERMINATED_TEXT[] = "a";
 static const char EXPECTED_LINE_TEXT[] = "line";
+static const u8 INVALID_SERIAL_SELECTOR = 99;
+static const u8 READ_BLOCK_MAXIMUM = 4;
+static const u32 TEST_BAUD_RATE = 9600;
+static const u32 TEST_READ_TIMEOUT_MILLIS = 10;
 
 static int failures = 0;
 
@@ -257,8 +261,43 @@ static void scenarioShortReadTimeoutIsRespected() {
 		SHORT_READ_TIMEOUT_MILLIS + (u32)core_time::HOST_CLOCK_STEP_MILLIS * CLOCK_OVERSHOOT_STEPS);
 }
 
+static void scenarioInvalidSelectorReturnsInactiveHandle() {
+	Serial.resetBuffers();
+	const core_serial::SerialPort port =
+		core_serial::getSerial((core_serial::Serial)INVALID_SERIAL_SELECTOR);
+
+	CHECK(!port.isValid());
+	port.initialize(TEST_BAUD_RATE);
+	port.flushOutput();
+	port.send("ignored");
+	port.send((u32)7);
+	port.sendLine("ignored");
+	port.sendLine('x');
+	port.send((nullable<u8>)nullable<u8>{ true, 0 });
+	port.sendLine((nullable<core_string::String>)nullable<core_string::String>{ true, core_string::String() });
+	CHECK(port.read().isNull);
+	CHECK(port.peekByte().isNull);
+	CHECK(port.getWriteSpace() == 0);
+	CHECK(port.readBlock(READ_BLOCK_MAXIMUM).length() == 0);
+	CHECK(port.readBlockUntil('\n', READ_BLOCK_MAXIMUM).length() == 0);
+	port.sendBuffer(core_array::Array<u8>());
+	CHECK(port.readLine().length() == 0);
+	CHECK(port.readTextUntil('\n').length() == 0);
+	CHECK(port.readText().length() == 0);
+	CHECK(port.findText("x") == false);
+	CHECK(port.findTextUntil("x", '\n') == false);
+	CHECK(port.readInteger() == 0);
+	CHECK(port.readFloat() == 0);
+	port.setReadTimeout(TEST_READ_TIMEOUT_MILLIS);
+	CHECK(port.getReadTimeout() == 0);
+	CHECK(port.hasData() == false);
+	port.close();
+	CHECK(Serial.writtenLength() == 0);
+}
+
 int main() {
 	scenarioEmptyStreamDoesNotConsume();
+	scenarioInvalidSelectorReturnsInactiveHandle();
 	scenarioRepeatedPeekKeepsTheSameByte();
 	scenarioReadBlockConsumesThePeekedByte();
 	scenarioSendBufferPreservesOrder();

@@ -11,35 +11,74 @@ import {
 } from "embedito95-core";
 import { hasErrorDiagnostics, printDiagnostics } from "../../console.js";
 
+const parseModuleSource = (source) => {
+	const { tokens, errors: lexErrors } = tokenize(source);
+
+	if (lexErrors.length > 0) {
+		return { errors: lexErrors };
+	}
+
+	const { ast, errors: parseErrors } = parse(tokens);
+
+	if (parseErrors.length > 0) {
+		return { errors: parseErrors };
+	}
+
+	return { ast, errors: [] };
+};
+
+export const inspectProjectModule = (
+	moduleInfo,
+	overlay,
+	projectLibraries,
+	platform,
+	defaultWordSize,
+	source = moduleInfo.source,
+) => {
+	const { ast, errors: parseErrors } = parseModuleSource(source);
+
+	if (parseErrors.length > 0) {
+		return {
+			errors: parseErrors,
+			variableTypes: null,
+			userFunctionReturnTypes: null,
+		};
+	}
+
+	const libraries = mergeModuleLibraries(projectLibraries, overlay);
+	const checked = check(ast, {
+		...libraries,
+		isLibrary: false,
+		isEntry: false,
+		source,
+		wordSize: platform?.specs?.wordSize ?? defaultWordSize,
+		platformTypes: resolvePlatformTypes(platform),
+	});
+
+	return {
+		errors: checked.errors,
+		ast,
+		variableTypes: checked.variableTypes,
+		userFunctionReturnTypes: checked.userFunctionReturnTypes,
+	};
+};
+
 const checkModule = (
 	moduleInfo,
 	overlay,
 	projectLibraries,
 	platform,
 	defaultWordSize,
+	source,
 ) => {
-	const { tokens, errors: lexErrors } = tokenize(moduleInfo.source);
-
-	if (lexErrors.length > 0) {
-		return lexErrors;
-	}
-
-	const { ast, errors: parseErrors } = parse(tokens);
-
-	if (parseErrors.length > 0) {
-		return parseErrors;
-	}
-
-	const libraries = mergeModuleLibraries(projectLibraries, overlay);
-
-	return check(ast, {
-		...libraries,
-		isLibrary: false,
-		isEntry: false,
-		source: moduleInfo.source,
-		wordSize: platform?.specs?.wordSize ?? defaultWordSize,
-		platformTypes: resolvePlatformTypes(platform),
-	}).errors;
+	return inspectProjectModule(
+		moduleInfo,
+		overlay,
+		projectLibraries,
+		platform,
+		defaultWordSize,
+		source,
+	).errors;
 };
 
 const compileModule = (
@@ -49,19 +88,23 @@ const compileModule = (
 	platform,
 	projectLibraries,
 	libraryModules,
+	libraryObjectInfo,
 	headerIncludes,
 	cycles,
+	source,
 ) => {
 	const libraries = mergeModuleLibraries(projectLibraries, overlay);
 	const compiled = shared.compileProjectLibrary({
-		source: moduleInfo.source,
-		sourceLines: moduleInfo.source.split("\n"),
+		source,
+		sourceLines: source.split("\n"),
 		platform,
 		libraryModules,
 		libraryFunctions: libraries.libraryFunctions,
 		libraryEnumInfo: libraries.libraryEnumInfo,
 		libraryObjectTypes: libraries.libraryObjectTypes,
+		libraryTypes: libraries.libraryTypes,
 		libraryNamespaces: libraries.libraryNamespaces,
+		libraryObjectInfo,
 		namespace: moduleInfo.namespace,
 		headerIncludes,
 		cycles,
@@ -84,17 +127,41 @@ const compileModule = (
 	};
 };
 
+const collectModuleProjectLibraryHeaders = (moduleInfo, projectLibraries) => {
+	const headerFileNames = new Set();
+
+	for (const source of moduleInfo.libraryImports ?? []) {
+		const namespace = projectLibraries.libraryNamespaces?.[source];
+		if (namespace) {
+			headerFileNames.add(`${namespace}${HEADER_EXTENSION}`);
+		}
+	}
+
+	return headerFileNames;
+};
+
 const buildHeaderIncludes = (
 	moduleInfo,
 	localModules,
 	projectLibraryFiles,
+	projectLibraries,
 	strategy,
+	loweredModule,
+	asyncTaskModule,
 ) => {
-	const includes = projectLibraryFiles.map((file) => {
-		return strategy.renderDependencyInclude({
-			headerFileName: file.headerFileName,
+	const importedProjectHeaders = collectModuleProjectLibraryHeaders(
+		moduleInfo,
+		projectLibraries,
+	);
+	const includes = projectLibraryFiles
+		.filter((file) => {
+			return importedProjectHeaders.has(file.headerFileName);
+		})
+		.map((file) => {
+			return strategy.renderDependencyInclude({
+				headerFileName: file.headerFileName,
+			});
 		});
-	});
 
 	for (const imported of moduleInfo.imports) {
 		const dependency = imported.path
@@ -109,6 +176,22 @@ const buildHeaderIncludes = (
 		}
 	}
 
+	for (const namespace of loweredModule?.dependencyNamespaces ?? []) {
+		includes.push(
+			strategy.renderDependencyInclude({
+				headerFileName: `${namespace}${HEADER_EXTENSION}`,
+			}),
+		);
+	}
+
+	if (loweredModule?.usesAsyncTaskModule && asyncTaskModule) {
+		includes.push(
+			strategy.renderDependencyInclude({
+				headerFileName: asyncTaskModule.headerFileName,
+			}),
+		);
+	}
+
 	return [...new Set(includes)];
 };
 
@@ -120,19 +203,36 @@ export const compileProjectModules = (
 	libraryModules,
 	defaultWordSize,
 	projectLibraryFiles = [],
+	moduleLibraryModules = new Map(),
 	cycles = true,
+	libraryObjectInfo = null,
+	projectAsync = null,
 ) => {
 	const includes = [];
 	const files = [];
+	const loweredModules = projectAsync?.loweredModules ?? new Map();
+	const moduleOverlays = projectAsync?.moduleOverlays ?? new Map();
+	const asyncTaskModule = projectAsync?.asyncTaskModule ?? null;
 
 	for (const moduleInfo of localModules.modules) {
-		const overlay = localModules.librariesFor(moduleInfo.path);
+		const loweredModule = loweredModules.get(moduleInfo.path) ?? null;
+		const extraOverlay = moduleOverlays.get(moduleInfo.path) ?? null;
+		const overlay = extraOverlay
+			? mergeModuleLibraries(
+					localModules.librariesFor(moduleInfo.path),
+					extraOverlay,
+				)
+			: localModules.librariesFor(moduleInfo.path);
+		const moduleLibraries =
+			moduleLibraryModules.get(moduleInfo.path) ?? libraryModules;
+		const source = loweredModule?.source ?? moduleInfo.source;
 		const errors = checkModule(
 			moduleInfo,
 			overlay,
 			projectLibraries,
 			platform,
 			defaultWordSize,
+			source,
 		);
 
 		if (hasErrorDiagnostics(errors)) {
@@ -146,14 +246,19 @@ export const compileProjectModules = (
 			strategy,
 			platform,
 			projectLibraries,
-			libraryModules,
+			moduleLibraries,
+			libraryObjectInfo,
 			buildHeaderIncludes(
 				moduleInfo,
 				localModules,
 				projectLibraryFiles,
+				projectLibraries,
 				strategy,
+				loweredModule,
+				asyncTaskModule,
 			),
 			cycles,
+			source,
 		);
 
 		includes.push(include);

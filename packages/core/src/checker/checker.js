@@ -97,14 +97,16 @@ export const check = (ast, libs = {}) => {
 	const wordType = resolveWordDataType(wordSize);
 	const importAliases = collectImportAliases(ast);
 	const resolveImportedName = makeResolveImportedName(importAliases);
-	const libFunctionDefinitions =
-		buildLibraryFunctionDefinitions(libraryFunctions);
+	const libFunctionDefinitions = buildLibraryFunctionDefinitions(
+		libraryFunctions,
+		ast,
+	);
 	const resolveImportedFunction = (name) => {
-		return libFunctionDefinitions[resolveImportedName(name)];
+		return libFunctionDefinitions[name];
 	};
 	const resolveLibraryCallType = (name, argumentTypes = []) => {
 		return resolveDefinitionReturnType(
-			libFunctionDefinitions[resolveImportedName(name)],
+			libFunctionDefinitions[name],
 			argumentTypes,
 			wordSize,
 		);
@@ -134,11 +136,9 @@ export const check = (ast, libs = {}) => {
 	const enumTypes = new Set();
 	const functionParameterCount = {};
 	const functionDefinitions = {};
-	for (const functions of Object.values(libraryFunctions)) {
-		for (const [name, definition] of Object.entries(functions)) {
-			functionParameterCount[name] = definition.params.length;
-			functionDefinitions[name] = definition;
-		}
+	for (const [name, definition] of Object.entries(libFunctionDefinitions)) {
+		functionParameterCount[name] = definition.params.length;
+		functionDefinitions[name] = definition;
 	}
 
 	const libNameToType = {};

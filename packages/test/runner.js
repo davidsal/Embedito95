@@ -49,6 +49,13 @@ import {
 	HOST_CORE_SOURCES_UNIT_CHECKS_GROUP,
 	LANGUAGE_DIRECTORY_NAME,
 	LINT_POLICY_UNIT_CHECKS_GROUP,
+	LOCAL_MODULE_ALIAS_UNIT_CHECKS_GROUP,
+	LOCAL_MODULE_ASYNC_UNIT_CHECKS_GROUP,
+	LOCAL_MODULE_AWAIT_UNIT_CHECKS_GROUP,
+	LOCAL_MODULE_ENUM_IDENTITY_UNIT_CHECKS_GROUP,
+	LOCAL_MODULE_HANDLE_UNIT_CHECKS_GROUP,
+	LOCAL_MODULE_LIBRARY_INCLUDE_UNIT_CHECKS_GROUP,
+	LOCAL_MODULE_SINGLETON_IDENTITY_UNIT_CHECKS_GROUP,
 	LSP_COMPLETION_UNIT_CHECKS_GROUP,
 	LSP_DIAGNOSTICS_UNIT_CHECKS_GROUP,
 	LSP_HOVER_UNIT_CHECKS_GROUP,
@@ -102,6 +109,13 @@ import { runHostCoreSourcesChecks } from "./host-core-sources-checks.js";
 import { runRegistryIntTypeParityChecks } from "./int-type-parity-checks.js";
 import { listLanguageSnapshots } from "./language-snapshots.js";
 import { runLintPolicyChecks } from "./lint-policy-checks.js";
+import { runLocalModuleAliasChecks } from "./local-module-alias-checks.js";
+import { runLocalModuleAsyncChecks } from "./local-module-async-checks.js";
+import { runLocalModuleAwaitChecks } from "./local-module-await-checks.js";
+import { runLocalModuleEnumIdentityChecks } from "./local-module-enum-identity-checks.js";
+import { runLocalModuleHandleChecks } from "./local-module-handle-checks.js";
+import { runLocalModuleLibraryIncludeChecks } from "./local-module-library-include-checks.js";
+import { runLocalModuleSingletonIdentityChecks } from "./local-module-singleton-identity-checks.js";
 import { runLspCompletionChecks } from "./lsp-completion-checks.js";
 import { runLspDiagnosticsChecks } from "./lsp-diagnostics-checks.js";
 import { runLspHoverChecks } from "./lsp-hover-checks.js";
@@ -601,6 +615,58 @@ export const run = async () => {
 	const lspWireSlaveResults = await runLspWireSlaveChecks();
 	reportUnitChecks(LSP_HOVER_UNIT_CHECKS_GROUP, lspWireSlaveResults);
 	collectMismatches(lspWireSlaveResults, mismatches);
+
+	const localModuleAliasResults = await runLocalModuleAliasChecks();
+	reportUnitChecks(
+		LOCAL_MODULE_ALIAS_UNIT_CHECKS_GROUP,
+		localModuleAliasResults,
+	);
+	collectMismatches(localModuleAliasResults, mismatches);
+
+	const localModuleLibraryIncludeResults =
+		await runLocalModuleLibraryIncludeChecks();
+	reportUnitChecks(
+		LOCAL_MODULE_LIBRARY_INCLUDE_UNIT_CHECKS_GROUP,
+		localModuleLibraryIncludeResults,
+	);
+	collectMismatches(localModuleLibraryIncludeResults, mismatches);
+
+	const localModuleAsyncResults = await runLocalModuleAsyncChecks();
+	reportUnitChecks(
+		LOCAL_MODULE_ASYNC_UNIT_CHECKS_GROUP,
+		localModuleAsyncResults,
+	);
+	collectMismatches(localModuleAsyncResults, mismatches);
+
+	const localModuleAwaitResults = await runLocalModuleAwaitChecks();
+	reportUnitChecks(
+		LOCAL_MODULE_AWAIT_UNIT_CHECKS_GROUP,
+		localModuleAwaitResults,
+	);
+	collectMismatches(localModuleAwaitResults, mismatches);
+
+	const localModuleHandleResults = await runLocalModuleHandleChecks();
+	reportUnitChecks(
+		LOCAL_MODULE_HANDLE_UNIT_CHECKS_GROUP,
+		localModuleHandleResults,
+	);
+	collectMismatches(localModuleHandleResults, mismatches);
+
+	const localModuleEnumIdentityResults =
+		await runLocalModuleEnumIdentityChecks();
+	reportUnitChecks(
+		LOCAL_MODULE_ENUM_IDENTITY_UNIT_CHECKS_GROUP,
+		localModuleEnumIdentityResults,
+	);
+	collectMismatches(localModuleEnumIdentityResults, mismatches);
+
+	const localModuleSingletonIdentityResults =
+		await runLocalModuleSingletonIdentityChecks();
+	reportUnitChecks(
+		LOCAL_MODULE_SINGLETON_IDENTITY_UNIT_CHECKS_GROUP,
+		localModuleSingletonIdentityResults,
+	);
+	collectMismatches(localModuleSingletonIdentityResults, mismatches);
 
 	const lspCompletionResults = runLspCompletionChecks();
 	reportUnitChecks(LSP_COMPLETION_UNIT_CHECKS_GROUP, lspCompletionResults);

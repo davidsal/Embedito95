@@ -234,7 +234,7 @@ const checkCompletionSurface = async () => {
 	return expectEqual(
 		"LSP completions on an I2C bus include the slave surface",
 		labels,
-		"initialize,setClock,close,beginWrite,sendByte,endWrite,write,requestFrom,read,available,initializeSlave,onReceive,onRequest,sendResponse",
+		"isValid,initialize,setClock,close,beginWrite,sendByte,endWrite,write,requestFrom,read,available,initializeSlave,onReceive,onRequest,sendResponse",
 	);
 };
 

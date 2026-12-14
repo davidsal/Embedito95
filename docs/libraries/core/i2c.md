@@ -8,11 +8,14 @@ import { getI2C, I2C, I2CStatus } from '@embedito95/i2c'
 const bus = getI2C(I2C.1)
 ```
 
-- `I2C` lists the buses of the board.
+- `I2C` lists the buses of the board. If `getI2C` receives a selector outside
+  the enum, the returned handle is inactive: `isValid()` is false and every
+  method is a safe no-op returning neutral values.
 - `I2CStatus`: `OK`, `DATA_TOO_LONG`, `ADDRESS_NACK`, `DATA_NACK` and `OTHER`.
 
 | API | Description |
 | --- | --- |
+| `isValid(): boolean` | True when the handle drives an I2C interface, false for an inactive handle. |
 | `initialize(): void` | Configures the bus as master. |
 | `setClock(frequency: u32): void` | Sets the bus clock. |
 | `close(): void` | Releases the bus. |

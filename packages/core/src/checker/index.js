@@ -34,10 +34,12 @@ export {
 } from "./expressions.js";
 export {
 	collectImportAliases,
+	collectImportOrigins,
 	getImportEffectiveName,
 	makeResolveImportedName,
 } from "./imports.js";
 export {
+	buildImportedFunctionDefinitions,
 	buildLibraryFunctionDefinitions,
 	buildLibraryFunctionReturnTypeResolver,
 	buildLibraryFunctionReturnTypes,
@@ -78,6 +80,7 @@ export {
 	resolveDefinitionReturnType,
 	resolveFloatTypeForIntegerType,
 	resolveOverloadSignature,
+	resolveSignatureReturnType,
 	sameParameterTypeList,
 } from "./overloads.js";
 export {

@@ -1,3 +1,4 @@
+import { getImportEffectiveName } from "../checker/imports.js";
 import { AST_NODE, SETUP_MARKER } from "../constants.js";
 
 const isClosingLine = (trimmed) => {
@@ -108,6 +109,7 @@ export const collectImportNamespaces = (
 		}
 		for (const specifier of statement.specifiers) {
 			namespaces.set(specifier.name, namespace);
+			namespaces.set(getImportEffectiveName(specifier), namespace);
 		}
 		for (const typeName of Object.keys(
 			libraryObjectTypes[statement.source] ?? {},

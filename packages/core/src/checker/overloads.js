@@ -1,4 +1,5 @@
 import { DATA_TYPE, FLOAT_TYPES, INTEGER_WIDTHS } from "../constants.js";
+import { createAsyncTaskType } from "./async-task-type.js";
 import { normalizeOperandTypes } from "./operators.js";
 import { applyWordMinimum } from "./type-resolution.js";
 import {
@@ -384,6 +385,19 @@ export const resolveOverloadSignature = (
 	return selected ?? signatures[0];
 };
 
+// Project modules and libraries publish the raw payload return type in their
+// metadata (the async lowering reads it that way). A call to an `async`
+// function yields the task handle instead, exactly like a local async function
+// (`createAsyncTaskType` is idempotent for an explicit `AsyncTask` annotation).
+export const resolveSignatureReturnType = (definition, signature) => {
+	const returnType = signature?.returnType ?? definition?.returnType ?? null;
+	if (!returnType) {
+		return null;
+	}
+	const isAsync = definition?.async === true || signature?.async === true;
+	return isAsync ? createAsyncTaskType(returnType) : returnType;
+};
+
 export const resolveDefinitionReturnType = (
 	definition,
 	argumentTypes = [],
@@ -394,10 +408,7 @@ export const resolveDefinitionReturnType = (
 		argumentTypes,
 		wordSize,
 	);
-	if (signature?.returnType) {
-		return signature.returnType;
-	}
-	return definition?.returnType ?? null;
+	return resolveSignatureReturnType(definition, signature);
 };
 
 export const sameParameterTypeList = (leftParams = [], rightParams = []) => {

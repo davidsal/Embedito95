@@ -126,7 +126,7 @@ export const generateCode = ({
 			resolveLibraryCallType,
 			wordSize,
 			objectTypes,
-			(name) => libFunctionDefinitions[resolveImportedName(name)],
+			(name) => libFunctionDefinitions[name],
 		);
 
 	const { anonymousObjectTypes, userObjectMethods, closureFactoryTypes } =
@@ -187,7 +187,11 @@ export const generateCode = ({
 
 	renderContext.setCurrentFunctionName(null);
 
-	const { constantDeclarations } = renderConstantsAndArrays(
+	const {
+		constantDeclarations,
+		constantHeaderDeclarations,
+		constantSourceDefinitions,
+	} = renderConstantsAndArrays(
 		ast,
 		variableTypes,
 		renderContext,
@@ -196,6 +200,7 @@ export const generateCode = ({
 		userTypeNames,
 		importNamespaces,
 		objectTypes,
+		libraryTypes,
 	);
 
 	// Render the struct declarations once every expression has been visited:
@@ -246,6 +251,8 @@ export const generateCode = ({
 			anonymousObjectTypes,
 			renderContext,
 			constantDeclarations,
+			constantHeaderDeclarations,
+			constantSourceDefinitions,
 			userFunctions,
 			libraryGlobalsInSource,
 			namespace,

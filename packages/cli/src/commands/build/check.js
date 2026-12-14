@@ -38,7 +38,9 @@ export const checkProject = (
 	const { ast, comments } = parseSource(source, entryFile);
 
 	const projectLibraries = loadProjectLibraries(workingDirectory);
-	const localModules = loadLocalModules(entryPath);
+	const localModules = loadLocalModules(entryPath, {
+		libraries: projectLibraries,
+	});
 	const libraries = mergeModuleLibraries(
 		projectLibraries,
 		localModules.entryLibraries,

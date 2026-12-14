@@ -393,7 +393,7 @@ export const lowerExpressionAwait = (state, statement, current) => {
 	);
 	found.parent[found.key] = makeChildValueAccessor(
 		fieldName,
-		toAsyncTypeName(childName),
+		state.asyncTaskTypes?.get(childName) ?? toAsyncTypeName(childName),
 		found.node.loc,
 	);
 	// The child is only fully consumed once its value has been read, so mark it

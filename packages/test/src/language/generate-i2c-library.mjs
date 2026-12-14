@@ -27,6 +27,13 @@ const buildReport = () => {
 	});
 	const cases = [
 		{
+			label: "isValid infers boolean without diagnostics",
+			probes: ["active"],
+			body: `import { I2C, I2CBus, getI2C } from '@embedito95/i2c'
+const bus: I2CBus = getI2C(I2C.1)
+export const active = bus.isValid()`,
+		},
+		{
 			label: "read infers u8",
 			probes: ["receivedByte"],
 			body: `import { I2C, I2CBus, getI2C } from '@embedito95/i2c'

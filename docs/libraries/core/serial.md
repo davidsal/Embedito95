@@ -9,9 +9,12 @@ const serial = getSerial(Serial.1)
 ```
 
 `Serial` lists the ports of the board. `getSerial` returns a `SerialPort`.
+If the selector is not a member of `Serial`, the returned handle is inactive:
+`isValid()` is false and every method is a safe no-op returning neutral values.
 
 | API | Description |
 | --- | --- |
+| `isValid(): boolean` | True when the handle drives a serial interface, false for an inactive handle. |
 | `initialize(baudRate: u32): void` | Opens the port at the given speed. |
 | `close(): void` | Releases the port. |
 | `flushOutput(): void` | Waits until the transmit buffer is empty. |

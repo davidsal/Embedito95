@@ -8,6 +8,7 @@ export {
 	collectAssignmentCastWarnings,
 	collectClosureCapturedFieldTypes,
 	collectImportAliases,
+	collectImportOrigins,
 	collectNullNarrowing,
 	collectObjectCastWarnings,
 	collectObjectLiteralTypes,
@@ -48,6 +49,7 @@ export {
 	resolveOverloadSignature,
 	resolveProjectTypes,
 	resolveReceiverType,
+	resolveSignatureReturnType,
 	resolveStringMethod,
 	resolveVariableType,
 	resolveWordDataType,
@@ -89,6 +91,7 @@ export { formatDiagnosticMessage } from "./messages.js";
 export { parse } from "./parser/index.js";
 export {
 	appendPackageName,
+	applyLoweredModuleMetadata,
 	collectLibraryEnumInfo,
 	collectLibraryModuleInfo,
 	excludeLibrary,

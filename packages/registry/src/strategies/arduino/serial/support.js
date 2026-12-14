@@ -43,7 +43,7 @@ const buildSerialSupport = (serial) => {
 		"inline SerialPort getSerial(Serial selector) {",
 		"\tswitch (selector) {",
 		cases,
-		`\t\tdefault:\n\t\t\treturn SerialPort();`,
+		`\t\tdefault:\n\t\t\t// An unknown selector yields an inactive handle (isValid() reports false).\n\t\t\treturn SerialPort();`,
 		"\t}",
 		"}",
 	);

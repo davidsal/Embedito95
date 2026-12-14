@@ -9,7 +9,11 @@ export {
 	collectLibraryModuleInfo,
 	findDocCommentBefore,
 } from "./libraries.js";
-export { loadLocalModules, mergeModuleLibraries } from "./modules.js";
+export {
+	applyLoweredModuleMetadata,
+	loadLocalModules,
+	mergeModuleLibraries,
+} from "./modules.js";
 export {
 	excludeLibrary,
 	loadProjectLibraries,

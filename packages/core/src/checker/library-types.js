@@ -1,3 +1,5 @@
+import { AST_NODE } from "../constants.js";
+import { getImportEffectiveName } from "./imports.js";
 import { resolveDefinitionReturnType } from "./overloads.js";
 
 // A core library may declare one signature per numeric-width family instead of
@@ -85,6 +87,7 @@ export const expandWidthFamilySignature = (signature) => {
 			returnType: returnFamily
 				? replaceFamilyWidth(signature.returnType, widths, width)
 				: signature.returnType,
+			async: signature.async === true,
 		};
 	});
 };
@@ -105,11 +108,47 @@ const collectLibraryFunctions = (libraryFunctions) => {
 	return definitions;
 };
 
+// Maps each imported effective name (`alias` or declared name) to the
+// definition exported by the exact source module it was imported from. Two
+// modules can export the same function name with different signatures, so a
+// flat `name -> definition` table cannot tell them apart.
+export const buildImportedFunctionDefinitions = (ast, libraryFunctions) => {
+	const definitions = {};
+	for (const statement of ast.body) {
+		if (statement.type !== AST_NODE.importDeclaration) {
+			continue;
+		}
+		const functions = libraryFunctions?.[statement.source];
+		if (!functions) {
+			continue;
+		}
+		for (const specifier of statement.specifiers) {
+			const definition = functions[specifier.name];
+			if (definition === undefined) {
+				continue;
+			}
+			definitions[getImportEffectiveName(specifier)] = definition;
+		}
+	}
+	return definitions;
+};
+
 // Flattened `name -> definition` view across every known library. Overloaded
 // definitions keep their `signatures` list, so callers can resolve the chosen
-// signature from the argument types.
-export const buildLibraryFunctionDefinitions = (libraryFunctions) => {
-	return collectLibraryFunctions(libraryFunctions);
+// signature from the argument types. When the AST is given, imported effective
+// names override the flat entries with their own source's definition.
+export const buildLibraryFunctionDefinitions = (
+	libraryFunctions,
+	ast = null,
+) => {
+	const definitions = collectLibraryFunctions(libraryFunctions);
+	if (!ast) {
+		return definitions;
+	}
+	return {
+		...definitions,
+		...buildImportedFunctionDefinitions(ast, libraryFunctions),
+	};
 };
 
 export const buildLibraryFunctionReturnTypes = (libraryFunctions) => {

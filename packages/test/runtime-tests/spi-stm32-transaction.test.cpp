@@ -198,8 +198,40 @@ static void scenarioTransfer16AndRestoreWaitForTransferComplete() {
 	CHECK((SPI1->CR1 & SPI_CR1_BR) == LL_SPI_BAUDRATEPRESCALER_DIV8);
 }
 
+static const u8 INVALID_SPI_SELECTOR = 99;
+static const u8 TRANSFER_BYTE = 0xAA;
+static const u16 TRANSFER_WORD = 0x1234;
+
+static void scenarioInvalidSelectorReturnsInactiveHandle() {
+	resetHardware();
+	const core_spi::SpiBus bus =
+		core_spi::getSPI((core_spi::SPI)INVALID_SPI_SELECTOR);
+
+	CHECK(!bus.isValid());
+	bus.initialize();
+	bus.setClockDivider(16);
+	bus.setClockMode(core_spi::SpiClockMode::MODE_3);
+	bus.setBitOrder(core_spi::SpiBitOrder::LSB_FIRST);
+	bus.beginTransaction(8, core_spi::SpiClockMode::MODE_1, core_spi::SpiBitOrder::LSB_FIRST);
+	bus.endTransaction();
+	CHECK(bus.transfer(TRANSFER_BYTE) == 0);
+	CHECK(bus.transfer16(TRANSFER_WORD) == 0);
+
+	core_array::Array<u8> outgoing;
+	outgoing.push(TRANSFER_BYTE);
+	CHECK(bus.transferBuffer(outgoing).length() == 0);
+	bus.write(outgoing);
+	bus.close();
+
+	CHECK(e95EnabledSpiClockCount == 0);
+	CHECK(core_gpio::pinAlternateCallCount == 0);
+	CHECK(SPI1->CR1 == 0);
+	CHECK(SPI1->CR2 == 0);
+}
+
 int main() {
 	scenarioInitializeConfiguresDefaults();
+	scenarioInvalidSelectorReturnsInactiveHandle();
 	scenarioNestsTwoTransactionsAndRestoresExactly();
 	scenarioBeginTransactionWaitsForTransferComplete();
 	scenarioTransfer16AndRestoreWaitForTransferComplete();

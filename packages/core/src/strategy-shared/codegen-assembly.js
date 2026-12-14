@@ -28,6 +28,8 @@ import { renderFunctionBody } from "./statements.js";
 import { renderTypeInfoDeclarations } from "./type-info.js";
 import { renderFunctionPrototypes } from "./user-code.js";
 
+const SETUP_CALL_PATTERN = /(?<![A-Za-z0-9_:.])setup\s*\(\s*\);(?:\r?\n)*/g;
+
 const renderTypeInfoSection = (
 	ast,
 	anonymousObjectTypes,
@@ -194,7 +196,7 @@ export const renderSetupAndMain = (ast, renderContext, libraryModules) => {
 				return renderFunctionBody(mainDeclaration.init, renderContext)
 					.join("\n")
 					.replace(
-						/\bsetup\s*\(\s*\);(?:\r?\n)*/g,
+						SETUP_CALL_PATTERN,
 						setupReplacement ? `${setupReplacement}\n` : "",
 					);
 			})()
@@ -324,6 +326,8 @@ export const buildSplitLibraryArtifacts = (
 	anonymousObjectTypes,
 	renderContext,
 	constantDeclarations,
+	constantHeaderDeclarations,
+	constantSourceDefinitions,
 	userFunctions,
 	libraryGlobalsInSource,
 	namespaceName = null,
@@ -364,12 +368,14 @@ export const buildSplitLibraryArtifacts = (
 		// function.
 		prototypes,
 		hoistedPrototypes,
-		...(libraryGlobalsInSource ? [] : [constantDeclarations]),
+		...(libraryGlobalsInSource ? [] : [constantHeaderDeclarations]),
 	]
 		.filter(Boolean)
 		.join("\n\n");
 	generated.librarySource = [
-		...(libraryGlobalsInSource ? [constantDeclarations] : []),
+		...(libraryGlobalsInSource
+			? [constantDeclarations]
+			: [constantSourceDefinitions]),
 		generateUserFunctions(userFunctions),
 		hoistedDefinitions.join("\n"),
 	]

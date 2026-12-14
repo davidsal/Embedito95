@@ -74,6 +74,7 @@ export const desugarAsyncFunction = (
 	asyncParams = new Map(),
 	variableTypes = null,
 	resolvedReturnType = null,
+	asyncTaskTypes = new Map(),
 ) => {
 	const params = collectTaskParams(functionNode);
 	const hoistedFields = hoistTaskLocals(
@@ -110,6 +111,7 @@ export const desugarAsyncFunction = (
 		inlineTimers,
 		inlineWrappers,
 		asyncParams,
+		asyncTaskTypes,
 		unusedAssignmentCounts: onlyAssignedLocals,
 		droppedFieldNames: new Set(),
 		inlineFields: [],

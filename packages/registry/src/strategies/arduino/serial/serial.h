@@ -16,133 +16,233 @@ struct SerialPortBody {
 	mutable u32 readTimeoutMillis;
 };
 
+// A SerialPort obtained from an unknown selector is inactive: it owns no body,
+// `isValid()` reports false, and every method below is a safe no-op. This keeps
+// a selector outside the Serial enum from dereferencing an empty handle.
 class SerialPort {
 public:
 	SerialPort() : body_() {}
 
 	SerialPort(HardwareSerial &handle);
 
+	bool isValid() const {
+		return body_.hasValue();
+	}
+
 	void initialize(u32 baudRate) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->begin(baudRate);
 	}
 
 	void close() const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->end();
 	}
 
 	void flushOutput() const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->flush();
 	}
 
 	void send(const char *data) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->print(data);
 	}
 
 	void send(const __FlashStringHelper *data) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->print(data);
 	}
 
 	void send(const core_string::String &data) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->print(data.c_str());
 	}
 
 	void send(char value) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->print(value);
 	}
 
 	void send(u8 value) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->print(value);
 	}
 
 	void send(i8 value) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->print((int)value);
 	}
 
 	void send(u16 value) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->print(value);
 	}
 
 	void send(i16 value) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->print(value);
 	}
 
 	void send(u32 value) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->print(value);
 	}
 
 	void send(i32 value) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->print(value);
 	}
 
 	void send(u64 value) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->print(core_string::String(value).c_str());
 	}
 
 	void send(i64 value) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->print(core_string::String(value).c_str());
 	}
 
 	void send(f32 value) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->print(core_string::String(value).c_str());
 	}
 
 	void send(f64 value) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->print(core_string::String(value).c_str());
 	}
 
 	void sendLine(const char *data) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->println(data);
 	}
 
 	void sendLine(const __FlashStringHelper *data) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->println(data);
 	}
 
 	void sendLine(const core_string::String &data) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->println(data.c_str());
 	}
 
 	void sendLine(char value) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->println(value);
 	}
 
 	void sendLine(u8 value) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->println(value);
 	}
 
 	void sendLine(i8 value) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->println((int)value);
 	}
 
 	void sendLine(u16 value) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->println(value);
 	}
 
 	void sendLine(i16 value) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->println(value);
 	}
 
 	void sendLine(u32 value) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->println(value);
 	}
 
 	void sendLine(i32 value) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->println(value);
 	}
 
 	void sendLine(u64 value) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->println(core_string::String(value).c_str());
 	}
 
 	void sendLine(i64 value) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->println(core_string::String(value).c_str());
 	}
 
 	void sendLine(f32 value) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->println(core_string::String(value).c_str());
 	}
 
 	void sendLine(f64 value) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->println(core_string::String(value).c_str());
 	}
 
@@ -170,6 +270,9 @@ public:
 	u32 getReadTimeout() const;
 
 	boolean hasData() const {
+		if (!isValid()) {
+			return false;
+		}
 		return body_->hasPendingByte || body_->handle->available() > 0;
 	}
 

@@ -92,6 +92,7 @@ const resolveFunctionValueType = (initializer, context) => {
 		initializer.name,
 		context.allExports,
 		context.importAliases,
+		context.importOrigins,
 	);
 
 	if (libraryFunction) {
@@ -116,7 +117,12 @@ const resolveCallableStatus = (callee, context) => {
 	}
 
 	if (
-		findLibraryFunctionExport(name, context.allExports, context.importAliases)
+		findLibraryFunctionExport(
+			name,
+			context.allExports,
+			context.importAliases,
+			context.importOrigins,
+		)
 	) {
 		return true;
 	}

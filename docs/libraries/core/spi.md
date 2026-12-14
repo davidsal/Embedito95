@@ -8,12 +8,15 @@ import { getSPI, SPI, SpiBitOrder, SpiClockMode } from '@embedito95/spi'
 const bus = getSPI(SPI.1)
 ```
 
-- `SPI` lists the buses of the board.
+- `SPI` lists the buses of the board. If `getSPI` receives a selector outside
+  the enum, the returned handle is inactive: `isValid()` is false and every
+  method is a safe no-op returning neutral values.
 - `SpiBitOrder`: `MSB_FIRST` and `LSB_FIRST`.
 - `SpiClockMode`: `MODE_0` to `MODE_3`.
 
 | API | Description |
 | --- | --- |
+| `isValid(): boolean` | True when the handle drives an SPI interface, false for an inactive handle. |
 | `initialize(): void` | Configures the bus as master. |
 | `close(): void` | Releases the bus. |
 | `setClockDivider(divider: u16): void` | Sets the clock divider. |

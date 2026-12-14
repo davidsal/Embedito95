@@ -10,6 +10,13 @@ export enum Serial {
  */
 export type SerialPort = {
     /**
+     * Reports whether this handle is bound to a real serial interface. A
+     * handle obtained for a selector outside `Serial` is inactive and reports
+     * false.
+     * @returns True when the handle drives a serial interface, false otherwise
+     */
+    isValid: () => boolean
+    /**
      * Configures the serial port and starts communication at the given baud rate.
      * @param baudRate - Communication speed in bits per second
      */

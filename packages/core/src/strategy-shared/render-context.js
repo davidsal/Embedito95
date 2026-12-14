@@ -207,6 +207,7 @@ export const makeRenderContext = ({
 		selfFields: null,
 		floatContext: null,
 		float64Software,
+		currentNamespace,
 		functionReturnType: null,
 		userObjectMethods,
 		userTypeNames,
