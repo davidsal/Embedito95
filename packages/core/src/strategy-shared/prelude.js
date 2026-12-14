@@ -120,16 +120,6 @@ export const collectImportNamespaces = (
 	return namespaces;
 };
 
-export const filterLocalModuleLibraryTypes = (libraryTypes) => {
-	const filtered = {};
-	for (const [source, types] of Object.entries(libraryTypes ?? {})) {
-		if (source.startsWith("./") || source.startsWith("../")) {
-			filtered[source] = types;
-		}
-	}
-	return filtered;
-};
-
 export const extractUsedLibraries = (ast) => {
 	const libraries = new Set();
 

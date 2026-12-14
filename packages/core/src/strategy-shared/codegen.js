@@ -44,21 +44,11 @@ const isSoftwareFloat64 = (platform) => {
 	return platform?.float64 === SOFTWARE_FLOAT64_MODE;
 };
 
-const collectEnumTypeNames = (libraryEnumInfo) => {
-	const enumTypeNames = new Set();
-	for (const info of Object.values(libraryEnumInfo ?? {})) {
-		for (const name of info.typeNames ?? []) {
-			enumTypeNames.add(name);
-		}
-	}
-	return enumTypeNames;
-};
-
 const makeResolveImportedType = (ast, libraryTypes, libraryEnumInfo) => {
 	const importedNameTypes = buildImportedValueTypes(
 		ast,
 		libraryTypes,
-		collectEnumTypeNames(libraryEnumInfo),
+		libraryEnumInfo,
 	);
 	return (name) => {
 		return importedNameTypes[name] ?? null;

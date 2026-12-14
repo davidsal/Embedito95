@@ -116,12 +116,6 @@ export const check = (ast, libs = {}) => {
 	const objectTypes = flattenLibraryObjectTypes(libraryObjectTypes);
 	const objectTypeNames = new Set(Object.keys(objectTypes));
 
-	const importedEnumTypeNames = new Set();
-	for (const info of Object.values(libraryEnumInfo)) {
-		for (const name of info.typeNames ?? []) {
-			importedEnumTypeNames.add(name);
-		}
-	}
 	const libNameToType = {};
 	for (const types of Object.values(libraryTypes)) {
 		for (const [name, type] of Object.entries(types)) {
@@ -131,7 +125,7 @@ export const check = (ast, libs = {}) => {
 	const importedValueTypes = buildImportedValueTypes(
 		ast,
 		libraryTypes,
-		importedEnumTypeNames,
+		libraryEnumInfo,
 	);
 	const resolveImportedType = (name) => {
 		return importedValueTypes[name] ?? null;

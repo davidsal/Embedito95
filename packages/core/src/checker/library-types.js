@@ -144,7 +144,7 @@ export const buildImportedFunctionDefinitions = (ast, libraryFunctions) => {
 export const buildImportedValueTypes = (
 	ast,
 	libraryTypes,
-	excludedTypeNames = null,
+	libraryEnumInfo = null,
 ) => {
 	const types = {};
 	for (const statement of ast.body) {
@@ -161,9 +161,14 @@ export const buildImportedValueTypes = (
 		if (!sourceTypes) {
 			continue;
 		}
+		const sourceEnumTypeNames =
+			libraryEnumInfo?.[statement.source]?.typeNames ?? null;
 		for (const specifier of statement.specifiers) {
 			const type = sourceTypes[specifier.name];
-			if (type === undefined || excludedTypeNames?.has(specifier.name)) {
+			if (
+				type === undefined ||
+				sourceEnumTypeNames?.has?.(specifier.name) === true
+			) {
 				continue;
 			}
 			types[getImportEffectiveName(specifier)] = type;

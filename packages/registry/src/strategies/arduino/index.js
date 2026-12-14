@@ -145,7 +145,7 @@ const generate = ({
 		libraryFunctions,
 		libraryEnumInfo,
 		libraryObjectTypes,
-		libraryTypes: shared.filterLocalModuleLibraryTypes(libraryTypes),
+		libraryTypes,
 		libraryObjectInfo,
 		mainGenerator: shared.resolveMainEntryGenerator(profile.mainEntry),
 		renderStringLiteral,
