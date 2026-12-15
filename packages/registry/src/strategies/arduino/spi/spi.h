@@ -94,6 +94,9 @@ struct SpiBusBody {
 	SpiSavedSettings savedSettings[spi_detail::TRANSACTION_DEPTH_CAPACITY] = {};
 };
 
+// An SpiBus obtained from an unknown selector is inactive: it owns no body,
+// `isValid()` reports false, and every method below is a safe no-op. This keeps
+// a selector outside the SPI enum from dereferencing an empty handle.
 class SpiBus {
 public:
 	SpiBus() : body_() {}
@@ -103,32 +106,54 @@ public:
 		this->body_->handle = &handle;
 	}
 
+	bool isValid() const {
+		return body_.hasValue();
+	}
+
 	void initialize() const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->begin();
 		applyDefaultConfiguration();
 	}
 
 	void close() const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->end();
 		applyDefaultConfiguration();
 	}
 
 	void setClockDivider(u16 divider) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->clockDivider = divider;
 		body_->handle->setClockDivider(spi_detail::resolveClockDivider(divider));
 	}
 
 	void setBitOrder(SpiBitOrder order) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->bitOrder = order;
 		body_->handle->setBitOrder(spi_detail::resolveBitOrder(order));
 	}
 
 	void setClockMode(SpiClockMode mode) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->clockMode = mode;
 		body_->handle->setDataMode(spi_detail::resolveClockMode(mode));
 	}
 
 	void beginTransaction(u16 clockDivider, SpiClockMode mode, SpiBitOrder bitOrder) const {
+		if (!isValid()) {
+			return;
+		}
 		if (body_->transactionDepth >= spi_detail::TRANSACTION_DEPTH_CAPACITY) {
 			return;
 		}
@@ -143,6 +168,9 @@ public:
 	}
 
 	void endTransaction() const {
+		if (!isValid()) {
+			return;
+		}
 		if (body_->transactionDepth == 0) {
 			return;
 		}
@@ -154,10 +182,16 @@ public:
 	}
 
 	u8 transfer(u8 data) const {
+		if (!isValid()) {
+			return 0;
+		}
 		return (u8)body_->handle->transfer(data);
 	}
 
 	u16 transfer16(u16 value) const {
+		if (!isValid()) {
+			return 0;
+		}
 		return spi_detail::transferWord(
 			*this,
 			value,
@@ -166,11 +200,17 @@ public:
 
 	core_array::Array<u8> transferBuffer(const core_array::Array<u8> &data) const {
 		core_array::Array<u8> received;
+		if (!isValid()) {
+			return received;
+		}
 		spi_detail::transferBytes(*this, data, &received);
 		return received;
 	}
 
 	void write(const core_array::Array<u8> &data) const {
+		if (!isValid()) {
+			return;
+		}
 		core_array::Array<u8> *discard = nullptr;
 		spi_detail::transferBytes(*this, data, discard);
 	}

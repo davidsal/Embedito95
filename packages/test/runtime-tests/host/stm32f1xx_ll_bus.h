@@ -12,6 +12,9 @@ static const uint32_t LL_APB1_GRP1_PERIPH_TIM4 = 0x00000002UL;
 static const uint32_t LL_APB1_GRP1_PERIPH_SPI2 = 0x00004000UL;
 static const uint32_t LL_APB1_GRP1_PERIPH_I2C1 = 0x00200000UL;
 static const uint32_t LL_APB1_GRP1_PERIPH_I2C2 = 0x00400000UL;
+static const uint32_t LL_APB2_GRP1_PERIPH_USART1 = 0x00004000UL;
+static const uint32_t LL_APB1_GRP1_PERIPH_USART2 = 0x00020000UL;
+static const uint32_t LL_APB1_GRP1_PERIPH_USART3 = 0x00040000UL;
 
 inline uint32_t e95EnabledSpiClockCount = 0;
 inline bool e95SoftwareSerialTimerClockEnabled = false;

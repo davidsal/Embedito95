@@ -1,4 +1,8 @@
-import { collectNullNarrowing, resolveProjectTypes } from "../checker/index.js";
+import {
+	buildImportedValueTypes,
+	collectNullNarrowing,
+	resolveProjectTypes,
+} from "../checker/index.js";
 import { AST_NODE } from "../constants.js";
 import { renderAssignmentExpression } from "./assignment-render.js";
 import { transformClosureFactories } from "./closures.js";
@@ -38,6 +42,17 @@ const SOFTWARE_FLOAT64_MODE = "software";
 
 const isSoftwareFloat64 = (platform) => {
 	return platform?.float64 === SOFTWARE_FLOAT64_MODE;
+};
+
+const makeResolveImportedType = (ast, libraryTypes, libraryEnumInfo) => {
+	const importedNameTypes = buildImportedValueTypes(
+		ast,
+		libraryTypes,
+		libraryEnumInfo,
+	);
+	return (name) => {
+		return importedNameTypes[name] ?? null;
+	};
 };
 
 export const generateCode = ({
@@ -119,6 +134,11 @@ export const generateCode = ({
 		ownedFieldTypes,
 	);
 
+	const resolveImportedType = makeResolveImportedType(
+		ast,
+		libraryTypes,
+		libraryEnumInfo,
+	);
 	const { variableTypes, userFunctionReturnTypes, resolveCallType } =
 		resolveProjectTypes(
 			ast,
@@ -126,7 +146,8 @@ export const generateCode = ({
 			resolveLibraryCallType,
 			wordSize,
 			objectTypes,
-			(name) => libFunctionDefinitions[resolveImportedName(name)],
+			(name) => libFunctionDefinitions[name],
+			resolveImportedType,
 		);
 
 	const { anonymousObjectTypes, userObjectMethods, closureFactoryTypes } =
@@ -168,6 +189,7 @@ export const generateCode = ({
 		currentNamespace: namespace,
 		objectHandlePredicate: isObjectHandleKey,
 		libraryFreeMethodTypes,
+		resolveImportedType,
 		resolveLibraryEnumMember: makeLibraryEnumMemberResolver(libraryModules),
 		renderFunctionExpression,
 		renderHoistedFunctionExpression,
@@ -187,7 +209,11 @@ export const generateCode = ({
 
 	renderContext.setCurrentFunctionName(null);
 
-	const { constantDeclarations } = renderConstantsAndArrays(
+	const {
+		constantDeclarations,
+		constantHeaderDeclarations,
+		constantSourceDefinitions,
+	} = renderConstantsAndArrays(
 		ast,
 		variableTypes,
 		renderContext,
@@ -196,6 +222,7 @@ export const generateCode = ({
 		userTypeNames,
 		importNamespaces,
 		objectTypes,
+		libraryTypes,
 	);
 
 	// Render the struct declarations once every expression has been visited:
@@ -246,6 +273,8 @@ export const generateCode = ({
 			anonymousObjectTypes,
 			renderContext,
 			constantDeclarations,
+			constantHeaderDeclarations,
+			constantSourceDefinitions,
 			userFunctions,
 			libraryGlobalsInSource,
 			namespace,

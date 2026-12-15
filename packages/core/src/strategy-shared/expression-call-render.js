@@ -77,7 +77,7 @@ const resolveLibraryNamespaceObject = (node, context) => {
 		return null;
 	}
 	const originalName = context.resolveImportedName?.(node.name) ?? node.name;
-	if (!context.importNamespaces?.has(originalName)) {
+	if (!context.importNamespaces?.has(node.name)) {
 		return null;
 	}
 	return context.libraryNamespaceObjects?.get(originalName) ?? null;
@@ -176,8 +176,8 @@ export const renderCallExpression = (node, context, lines) => {
 			node.callee,
 			context,
 		);
-		const factoryType = originalName
-			? context.closureFactoryTypes?.get(originalName)
+		const factoryType = calleeName
+			? context.closureFactoryTypes?.get(calleeName)
 			: null;
 		if (factoryType) {
 			const args = renderCallArguments(
@@ -188,7 +188,7 @@ export const renderCallExpression = (node, context, lines) => {
 				context,
 				lines,
 			);
-			const namespace = context.importNamespaces?.get(originalName);
+			const namespace = context.importNamespaces?.get(calleeName);
 			return `${namespace ? `${namespace}::` : ""}${originalName}(${args})`;
 		}
 	}
@@ -260,11 +260,8 @@ export const renderCallExpression = (node, context, lines) => {
 		: null;
 	const resolvedParamTypes = resolveSignatureParamTypes(signature);
 	const resolvedParamDefaults = resolveSignatureParamDefaults(signature);
-	const originalName = calleeName
-		? resolveImportedCalleeName(calleeName, node.callee, context)
-		: null;
-	const definition = originalName
-		? context.libFunctionDefinitions?.[originalName]
+	const definition = calleeName
+		? context.libFunctionDefinitions?.[calleeName]
 		: null;
 	const overloadedCallee = (definition?.signatures?.length ?? 0) > 1;
 	// An overloaded callee can hold two same-rank integer signatures (i32 and

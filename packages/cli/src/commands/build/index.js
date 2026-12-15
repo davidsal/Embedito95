@@ -3,6 +3,7 @@ import { basename, join } from "node:path";
 import {
 	BUILD_DIRECTORY_NAME,
 	buildLibraryFunctionReturnTypes,
+	DEFAULT_WORD_SIZE,
 	LIBRARY_PROJECT_TYPE,
 	MODULES_DIRECTORY_NAME,
 	mergeModuleLibraries,
@@ -27,7 +28,12 @@ import {
 	collectProjectLibraryImports,
 	readLibrarySources,
 } from "./library-sources.js";
-import { loadLibraryModules } from "./loadLibraryModules.js";
+import { loadProjectLibraryModules } from "./loadModuleLibraries.js";
+import {
+	buildSharedModuleOverlay,
+	lowerProjectAsync,
+	needsProjectAsyncLowering,
+} from "./project-async.js";
 import {
 	copyCoreLibraries,
 	writeModuleFiles,
@@ -76,37 +82,17 @@ const prepareBuildDirectory = (projectName) => {
 	return buildDirectory;
 };
 
-const writeIntermediates = (
-	source,
+const writeBuiltIntermediates = (
+	intermediate,
 	entryFile,
-	projectLibraries,
-	usedLibraries,
 	buildDirectory,
-	variableTypes,
-	userFunctionReturnTypes,
-	libraryTypeContext,
-	platform,
+	moduleResults = null,
 ) => {
 	const intermediateDirectory = join(
 		buildDirectory,
 		INTERMEDIATE_DIRECTORY_NAME,
 	);
 	mkdirSync(intermediateDirectory, { recursive: true });
-
-	const functionReturnTypes = {
-		...buildLibraryFunctionReturnTypes(
-			projectLibraries?.libraryFunctions ?? {},
-		),
-		...Object.fromEntries(userFunctionReturnTypes ?? []),
-	};
-	const intermediate = shared.buildAsyncIntermediate(
-		source,
-		readLibrarySources(projectLibraries, usedLibraries),
-		functionReturnTypes,
-		variableTypes,
-		libraryTypeContext,
-		{ exitWhenIdle: platform?.category === PLATFORM_CATEGORY.HOST },
-	);
 	const intermediateEntryPath = join(
 		intermediateDirectory,
 		basename(entryFile),
@@ -121,7 +107,47 @@ const writeIntermediates = (
 		);
 	}
 
+	if (moduleResults) {
+		const modulesDirectory = join(intermediateDirectory, "modules");
+		mkdirSync(modulesDirectory, { recursive: true });
+		for (const [modulePath, result] of moduleResults) {
+			writeFileSync(
+				join(modulesDirectory, `${basename(modulePath)}`),
+				result.source,
+				UTF8,
+			);
+		}
+	}
+
 	return { intermediate, intermediateDirectory, intermediateEntryPath };
+};
+
+const writeIntermediates = (
+	source,
+	entryFile,
+	projectLibraries,
+	usedLibraries,
+	buildDirectory,
+	variableTypes,
+	userFunctionReturnTypes,
+	libraryTypeContext,
+	platform,
+) => {
+	const functionReturnTypes = {
+		...buildLibraryFunctionReturnTypes(
+			projectLibraries?.libraryFunctions ?? {},
+		),
+		...Object.fromEntries(userFunctionReturnTypes ?? []),
+	};
+	const intermediate = shared.buildAsyncIntermediate(
+		source,
+		readLibrarySources(projectLibraries, usedLibraries),
+		functionReturnTypes,
+		variableTypes,
+		libraryTypeContext,
+		{ exitWhenIdle: platform?.category === PLATFORM_CATEGORY.HOST },
+	);
+	return writeBuiltIntermediates(intermediate, entryFile, buildDirectory);
 };
 
 const compileAsyncModule = (
@@ -251,32 +277,67 @@ export const run = async () => {
 		projectLibraries,
 		shared.extractUsedLibraries(ast),
 	);
-
-	const { modules: libraryModules } = await loadLibraryModules(
-		usedLibraries,
-		strategy.name,
-		CURRENT_WORKING_DIRECTORY,
+	const {
+		libraryModules,
+		allLibraryModules,
+		moduleLibraryModules,
+		allUsedLibraries,
+	} = await loadProjectLibraryModules({
+		localModules,
+		projectLibraries,
+		entryUsedLibraries: usedLibraries,
+		strategyName: strategy.name,
+		workingDirectory: CURRENT_WORKING_DIRECTORY,
 		platform,
-	);
+	});
 
 	const buildDirectory = prepareBuildDirectory(projectName);
+	const projectAsyncNeeded = needsProjectAsyncLowering(localModules);
+	const projectAsyncResult = projectAsyncNeeded
+		? lowerProjectAsync({
+				entrySource: source,
+				entryAst: ast,
+				entryPath,
+				entryVariableTypes: variableTypes,
+				entryUserFunctionReturnTypes: userFunctionReturnTypes,
+				libraryTypeContext,
+				localModules,
+				projectLibraries,
+				allUsedLibraries,
+				platform,
+				defaultWordSize: DEFAULT_WORD_SIZE,
+				options: {
+					exitWhenIdle: platform?.category === PLATFORM_CATEGORY.HOST,
+				},
+			})
+		: null;
 	const { intermediate, intermediateDirectory, intermediateEntryPath } =
-		writeIntermediates(
-			source,
-			entryFile,
-			projectLibraries,
-			usedLibraries,
-			buildDirectory,
-			variableTypes,
-			userFunctionReturnTypes,
-			libraryTypeContext,
-			platform,
-		);
+		projectAsyncResult
+			? writeBuiltIntermediates(
+					{
+						main: projectAsyncResult.main,
+						async: projectAsyncResult.async,
+					},
+					entryFile,
+					buildDirectory,
+					projectAsyncResult.modules,
+				)
+			: writeIntermediates(
+					source,
+					entryFile,
+					projectLibraries,
+					usedLibraries,
+					buildDirectory,
+					variableTypes,
+					userFunctionReturnTypes,
+					libraryTypeContext,
+					platform,
+				);
 
 	const asyncTaskModule = compileAsyncModule(
 		intermediate,
 		platform,
-		libraryModules,
+		projectAsyncNeeded ? allLibraryModules : libraryModules,
 		projectLibraries,
 		cycles,
 	);
@@ -286,10 +347,22 @@ export const run = async () => {
 	);
 	const asyncModuleOverlay = buildAsyncModuleOverlay(asyncTaskModule);
 
-	const entryLibraries = mergeModuleLibraries(
-		projectLibraries,
-		asyncModuleOverlay ?? localModules.entryLibraries,
-	);
+	const entryLibraries = projectAsyncNeeded
+		? mergeModuleLibraries(
+				mergeModuleLibraries(
+					projectLibraries,
+					localModules.librariesFor(entryPath),
+				),
+				buildSharedModuleOverlay(
+					localModules,
+					asyncModuleOverlay,
+					projectAsyncResult.entrySyntheticNamespaces,
+				),
+			)
+		: mergeModuleLibraries(
+				projectLibraries,
+				asyncModuleOverlay ?? localModules.entryLibraries,
+			);
 
 	checkIntermediates({
 		intermediate,
@@ -307,6 +380,25 @@ export const run = async () => {
 		sourceLines,
 	);
 
+	const projectAsyncContext = projectAsyncNeeded
+		? {
+				loweredModules: projectAsyncResult.modules,
+				moduleOverlays: new Map(
+					localModules.modules.map((moduleInfo) => {
+						const result = projectAsyncResult.modules.get(moduleInfo.path);
+						return [
+							moduleInfo.path,
+							buildSharedModuleOverlay(
+								localModules,
+								asyncModuleOverlay,
+								result?.syntheticNamespaces,
+							),
+						];
+					}),
+				),
+				asyncTaskModule,
+			}
+		: null;
 	const { generated, projectLibraryFiles, moduleFiles } =
 		await generateProjectCode(
 			mainIntermediate.ast,
@@ -314,13 +406,16 @@ export const run = async () => {
 			strategy,
 			platform,
 			projectLibraries,
-			usedLibraries,
+			allUsedLibraries,
 			localModules,
 			libraryModules,
 			entryLibraries,
 			asyncModuleIncludes,
 			asyncTaskModule?.objectTypeInfo ?? null,
 			cycles,
+			moduleLibraryModules,
+			allLibraryModules,
+			projectAsyncContext,
 		);
 
 	writeBuildOutput({
@@ -330,7 +425,7 @@ export const run = async () => {
 		projectLibraryFiles,
 		moduleFiles,
 		asyncTaskModule,
-		libraryModules,
+		libraryModules: allLibraryModules,
 		buildDirectory,
 		cycles,
 		platform,

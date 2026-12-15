@@ -286,7 +286,7 @@ export const renderExpression = (node, context, lines) => {
 			}
 			const namespace = hasLocalBinding
 				? null
-				: context.importNamespaces?.get(originalName);
+				: context.importNamespaces?.get(node.name);
 			if (namespace) {
 				return `${namespace}::${originalName}`;
 			}

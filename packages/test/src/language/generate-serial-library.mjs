@@ -27,6 +27,13 @@ const buildReport = () => {
 	});
 	const cases = [
 		{
+			label: "isValid infers boolean without diagnostics",
+			probes: ["active"],
+			body: `import { Serial, getSerial } from '@embedito95/serial'
+const serial = getSerial(Serial.1)
+export const active = serial.isValid()`,
+		},
+		{
 			label: "readLine infers string and readInteger infers i32",
 			probes: ["text", "parsed"],
 			body: `import { Serial, getSerial } from '@embedito95/serial'

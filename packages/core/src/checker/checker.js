@@ -21,6 +21,7 @@ import {
 } from "./final-checks.js";
 import { collectImportAliases, makeResolveImportedName } from "./imports.js";
 import {
+	buildImportedValueTypes,
 	buildLibraryFunctionDefinitions,
 	flattenLibraryObjectTypes,
 } from "./library-types.js";
@@ -97,14 +98,16 @@ export const check = (ast, libs = {}) => {
 	const wordType = resolveWordDataType(wordSize);
 	const importAliases = collectImportAliases(ast);
 	const resolveImportedName = makeResolveImportedName(importAliases);
-	const libFunctionDefinitions =
-		buildLibraryFunctionDefinitions(libraryFunctions);
+	const libFunctionDefinitions = buildLibraryFunctionDefinitions(
+		libraryFunctions,
+		ast,
+	);
 	const resolveImportedFunction = (name) => {
-		return libFunctionDefinitions[resolveImportedName(name)];
+		return libFunctionDefinitions[name];
 	};
 	const resolveLibraryCallType = (name, argumentTypes = []) => {
 		return resolveDefinitionReturnType(
-			libFunctionDefinitions[resolveImportedName(name)],
+			libFunctionDefinitions[name],
 			argumentTypes,
 			wordSize,
 		);
@@ -113,6 +116,21 @@ export const check = (ast, libs = {}) => {
 	const objectTypes = flattenLibraryObjectTypes(libraryObjectTypes);
 	const objectTypeNames = new Set(Object.keys(objectTypes));
 
+	const libNameToType = {};
+	for (const types of Object.values(libraryTypes)) {
+		for (const [name, type] of Object.entries(types)) {
+			libNameToType[name] = type;
+		}
+	}
+	const importedValueTypes = buildImportedValueTypes(
+		ast,
+		libraryTypes,
+		libraryEnumInfo,
+	);
+	const resolveImportedType = (name) => {
+		return importedValueTypes[name] ?? null;
+	};
+
 	const projectTypes = resolveProjectTypes(
 		ast,
 		wordType,
@@ -120,6 +138,7 @@ export const check = (ast, libs = {}) => {
 		wordSize,
 		objectTypes,
 		resolveImportedFunction,
+		resolveImportedType,
 	);
 	let { variableTypes } = projectTypes;
 	const { userFunctionReturnTypes, resolveCallType } = projectTypes;
@@ -134,17 +153,11 @@ export const check = (ast, libs = {}) => {
 	const enumTypes = new Set();
 	const functionParameterCount = {};
 	const functionDefinitions = {};
-	for (const functions of Object.values(libraryFunctions)) {
-		for (const [name, definition] of Object.entries(functions)) {
-			functionParameterCount[name] = definition.params.length;
-			functionDefinitions[name] = definition;
-		}
+	for (const [name, definition] of Object.entries(libFunctionDefinitions)) {
+		functionParameterCount[name] = definition.params.length;
+		functionDefinitions[name] = definition;
 	}
 
-	const libNameToType = {};
-	for (const types of Object.values(libraryTypes)) {
-		Object.assign(libNameToType, types);
-	}
 	const libEnumTypeNames = new Set();
 	const libEnumMemberToType = {};
 	const libEnumMembersByType = {};
@@ -246,6 +259,7 @@ export const check = (ast, libs = {}) => {
 		objectTypes,
 		resolveImportedFunction,
 		narrowingRegions,
+		resolveImportedType,
 	);
 	state.variableTypes = variableTypes;
 

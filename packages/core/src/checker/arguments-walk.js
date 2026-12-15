@@ -91,7 +91,6 @@ export const checkFunctionCallArguments = (state) => {
 				return;
 			}
 			const name = node.callee.name;
-			const resolvedName = state.resolveImportedName(name);
 			// A value binding (parameter, alias or local variable) that shadows an
 			// import is not the library function, so its arity/argument checks do not
 			// apply. A local function declaration keeps its own checks.
@@ -103,10 +102,10 @@ export const checkFunctionCallArguments = (state) => {
 			if (localBinding && !localBinding.functionExpression) {
 				return;
 			}
-			if (state.functionParameterCount[resolvedName] === undefined) {
+			if (state.functionParameterCount[name] === undefined) {
 				return;
 			}
-			const fnDefinition = state.functionDefinitions[resolvedName];
+			const fnDefinition = state.functionDefinitions[name];
 			if (!fnDefinition) {
 				return;
 			}

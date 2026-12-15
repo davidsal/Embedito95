@@ -327,7 +327,7 @@ const resolveActualFunctionFieldSignature = (state, right) => {
 			state.wordSize,
 			state.objectTypes,
 			(name) => {
-				return state.functionDefinitions?.[state.resolveImportedName(name)];
+				return state.functionDefinitions?.[name];
 			},
 			value.loc,
 		);
@@ -385,7 +385,7 @@ const resolveActualFunctionFieldSignature = (state, right) => {
 					state.ast,
 					state.objectTypes,
 					(name) => {
-						return state.functionDefinitions?.[state.resolveImportedName(name)];
+						return state.functionDefinitions?.[name];
 					},
 				) ?? DATA_TYPE.void,
 		};
@@ -408,8 +408,7 @@ const isUnresolvedIdentifier = (state, right) => {
 	if (state.defined?.has(right.name)) {
 		return false;
 	}
-	const resolvedName = state.resolveImportedName(right.name);
-	return !state.functionDefinitions?.[resolvedName];
+	return !state.functionDefinitions?.[right.name];
 };
 
 // A function field of an anonymous shape or of a local method-only type (a

@@ -1,5 +1,6 @@
 import { buildTypeDeclarationMembers } from "../checker/declarations.js";
 import {
+	buildImportedFunctionDefinitions,
 	buildLibraryFunctionDefinitions,
 	collectImportAliases,
 	flattenLibraryObjectTypes,
@@ -22,20 +23,19 @@ export const resolveWordOptions = (platform) => {
 	return { wordCType, wordSize, wordType: wordCType };
 };
 
-const buildLibraryParamTypes = (ast, libraryFunctions, importAliases) => {
+const buildLibraryParamTypes = (ast, libraryFunctions) => {
 	const libParamTypes = {};
-	for (const functions of Object.values(libraryFunctions)) {
-		for (const [name, definition] of Object.entries(functions)) {
+	const registerDefinitions = (definitions) => {
+		for (const [name, definition] of Object.entries(definitions)) {
 			if (definition?.params) {
 				libParamTypes[name] = definition.params.map((param) => param.type);
 			}
 		}
+	};
+	for (const functions of Object.values(libraryFunctions)) {
+		registerDefinitions(functions);
 	}
-	for (const [alias, original] of importAliases) {
-		if (libParamTypes[original] !== undefined) {
-			libParamTypes[alias] = libParamTypes[original];
-		}
-	}
+	registerDefinitions(buildImportedFunctionDefinitions(ast, libraryFunctions));
 	for (const statement of ast.body) {
 		if (statement.type === AST_NODE.variableDeclaration) {
 			const declaration = statement.declarations?.[0];
@@ -51,22 +51,21 @@ const buildLibraryParamTypes = (ast, libraryFunctions, importAliases) => {
 
 // Default-value AST nodes per function parameter (`null` when the parameter is
 // required). Used to fill omitted trailing arguments at the call site.
-const buildLibraryParamDefaults = (ast, libraryFunctions, importAliases) => {
+const buildLibraryParamDefaults = (ast, libraryFunctions) => {
 	const libParamDefaults = {};
-	for (const functions of Object.values(libraryFunctions)) {
-		for (const [name, definition] of Object.entries(functions)) {
+	const registerDefinitions = (definitions) => {
+		for (const [name, definition] of Object.entries(definitions)) {
 			if (definition?.params) {
 				libParamDefaults[name] = definition.params.map((param) => {
 					return param.defaultValue ?? null;
 				});
 			}
 		}
+	};
+	for (const functions of Object.values(libraryFunctions)) {
+		registerDefinitions(functions);
 	}
-	for (const [alias, original] of importAliases) {
-		if (libParamDefaults[original] !== undefined) {
-			libParamDefaults[alias] = libParamDefaults[original];
-		}
-	}
+	registerDefinitions(buildImportedFunctionDefinitions(ast, libraryFunctions));
 	for (const statement of ast.body) {
 		if (statement.type === AST_NODE.variableDeclaration) {
 			const declaration = statement.declarations?.[0];
@@ -114,6 +113,46 @@ const buildLibraryNamespaceObjects = (
 	return namespaceObjects;
 };
 
+const collectLibraryTypeNamespaces = (
+	libraryNamespaces,
+	libraryObjectTypes,
+) => {
+	const namespaces = new Map();
+	for (const [packageName, types] of Object.entries(libraryObjectTypes ?? {})) {
+		const namespace = libraryNamespaces?.[packageName];
+		if (!namespace) {
+			continue;
+		}
+		for (const typeName of Object.keys(types ?? {})) {
+			if (!namespaces.has(typeName)) {
+				namespaces.set(typeName, namespace);
+			}
+		}
+	}
+	return namespaces;
+};
+
+const buildImportNamespaces = (ast, libraryNamespaces, libraryObjectTypes) => {
+	if (!libraryNamespaces) {
+		return null;
+	}
+	const namespaces = collectImportNamespaces(
+		ast,
+		libraryNamespaces,
+		libraryObjectTypes,
+	);
+	const libraryTypeNamespaces = collectLibraryTypeNamespaces(
+		libraryNamespaces,
+		libraryObjectTypes,
+	);
+	for (const [typeName, namespace] of libraryTypeNamespaces) {
+		if (!namespaces.has(typeName)) {
+			namespaces.set(typeName, namespace);
+		}
+	}
+	return namespaces;
+};
+
 export const buildImportContext = (
 	ast,
 	libraryNamespaces,
@@ -124,32 +163,29 @@ export const buildImportContext = (
 ) => {
 	const importAliases = collectImportAliases(ast);
 	const resolveImportedName = makeResolveImportedName(importAliases);
-	const importNamespaces = libraryNamespaces
-		? collectImportNamespaces(ast, libraryNamespaces, libraryObjectTypes)
-		: null;
+	const importNamespaces = buildImportNamespaces(
+		ast,
+		libraryNamespaces,
+		libraryObjectTypes,
+	);
 	const libraryNamespaceObjects = buildLibraryNamespaceObjects(
 		libraryTypes,
 		libraryObjectTypes,
 		libraryNamespaces,
 	);
-	const libraryDefinitions = buildLibraryFunctionDefinitions(libraryFunctions);
+	const libraryDefinitions = buildLibraryFunctionDefinitions(
+		libraryFunctions,
+		ast,
+	);
 	const resolveLibraryCallType = (name, argumentTypes = []) => {
 		return resolveDefinitionReturnType(
-			libraryDefinitions[resolveImportedName(name)],
+			libraryDefinitions[name],
 			argumentTypes,
 			wordSize,
 		);
 	};
-	const libParamTypes = buildLibraryParamTypes(
-		ast,
-		libraryFunctions,
-		importAliases,
-	);
-	const libParamDefaults = buildLibraryParamDefaults(
-		ast,
-		libraryFunctions,
-		importAliases,
-	);
+	const libParamTypes = buildLibraryParamTypes(ast, libraryFunctions);
+	const libParamDefaults = buildLibraryParamDefaults(ast, libraryFunctions);
 
 	return {
 		importAliases,
@@ -267,6 +303,14 @@ export const buildClosureMetadata = (
 			if (returnType && isClosureClassType(returnType)) {
 				closureFactoryTypes.set(name, returnType);
 			}
+		}
+	}
+	for (const [name, definition] of Object.entries(
+		buildImportedFunctionDefinitions(ast, libraryFunctions),
+	)) {
+		const returnType = definition.returnType;
+		if (returnType && isClosureClassType(returnType)) {
+			closureFactoryTypes.set(name, returnType);
 		}
 	}
 	return { anonymousObjectTypes, userObjectMethods, closureFactoryTypes };

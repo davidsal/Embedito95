@@ -71,8 +71,7 @@ const findDeclarationRecord = (state, name) => {
 };
 
 const isKnownFunctionName = (state, name) => {
-	const resolvedName = state.resolveImportedName(name);
-	if (state.functionDefinitions[resolvedName]) {
+	if (state.functionDefinitions[name]) {
 		return true;
 	}
 	const record = findDeclarationRecord(state, name);
@@ -156,7 +155,7 @@ export const checkCallExpressionTargets = (state) => {
 				name,
 				callee.loc,
 			);
-			if (!hasLocalBinding && state.functionDefinitions[resolvedName]) {
+			if (!hasLocalBinding && state.functionDefinitions[name]) {
 				return;
 			}
 			const type = resolveCallTargetType(

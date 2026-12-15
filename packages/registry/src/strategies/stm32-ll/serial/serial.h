@@ -17,11 +17,18 @@ struct SerialPortBody {
 	mutable u32 readTimeoutMillis;
 };
 
+// A SerialPort obtained from an unknown selector is inactive: it owns no body,
+// `isValid()` reports false, and every method below is a safe no-op. This keeps
+// a selector outside the Serial enum from dereferencing an empty handle.
 class SerialPort {
 public:
 	SerialPort() : body_() {}
 
 	SerialPort(USART_TypeDef *handle);
+
+	bool isValid() const {
+		return body_.hasValue();
+	}
 
 	void initialize(u32 baudRate) const;
 	void close() const;
@@ -77,6 +84,9 @@ public:
 	u32 getReadTimeout() const;
 
 	boolean hasData() const {
+		if (!isValid()) {
+			return false;
+		}
 		return body_->hasPendingByte || LL_USART_IsActiveFlag_RXNE(body_->handle) != 0;
 	}
 

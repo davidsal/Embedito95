@@ -105,6 +105,9 @@ struct SpiBusBody {
 	SpiSavedSettings savedSettings[spi_detail::TRANSACTION_DEPTH_CAPACITY] = {};
 };
 
+// An SpiBus obtained from an unknown selector is inactive: it owns no body,
+// `isValid()` reports false, and every method below is a safe no-op. This keeps
+// a selector outside the SPI enum from dereferencing an empty handle.
 class SpiBus {
 public:
 	SpiBus() : body_() {}
@@ -115,6 +118,10 @@ public:
 		this->body_->sck = sck;
 		this->body_->mosi = mosi;
 		this->body_->miso = miso;
+	}
+
+	bool isValid() const {
+		return body_.hasValue();
 	}
 
 	void initialize() const;

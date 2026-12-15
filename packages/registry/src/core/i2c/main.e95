@@ -26,6 +26,12 @@ export enum I2CStatus {
  */
 export type I2CBus = {
     /**
+     * Reports whether this handle is bound to a real I2C interface. A handle
+     * obtained for a selector outside `I2C` is inactive and reports false.
+     * @returns True when the handle drives an I2C interface, false otherwise
+     */
+    isValid: () => boolean
+    /**
      * Starts the I2C bus.
      */
     initialize: () => void

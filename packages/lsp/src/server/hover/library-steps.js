@@ -15,10 +15,21 @@ import { NOT_HANDLED } from "./local-steps.js";
 
 const findLibraryExport = (context) => {
 	const { allExports, hoverPlatform } = context;
+	const origin = context.importOrigins?.get(context.name);
+	const sourcedExport = origin
+		? allExports.find((exportItem) => {
+				return (
+					exportItem.name === origin.name &&
+					exportItem.library === origin.source
+				);
+			})
+		: null;
 	const originalName = context.importAliases.get(context.name) ?? context.name;
-	const matchedExport = allExports.find((exportItem) => {
-		return exportItem.name === originalName;
-	});
+	const matchedExport =
+		sourcedExport ??
+		allExports.find((exportItem) => {
+			return exportItem.name === originalName;
+		});
 
 	if (matchedExport) {
 		return matchedExport;
@@ -145,6 +156,7 @@ const resolveHoveredCallSignature = (context, libraryExport) => {
 		context.importAliases,
 		argumentTypes,
 		context.hoverWordSize,
+		context.importOrigins,
 	);
 };
 

@@ -15,6 +15,9 @@ export const generateProjectCode = async (
 	asyncModuleIncludes,
 	asyncObjectTypeInfo = null,
 	cycles = true,
+	moduleLibraryModules = new Map(),
+	projectLibraryModules = libraryModules,
+	projectAsync = null,
 ) => {
 	const {
 		projectLibraryParts,
@@ -27,7 +30,7 @@ export const generateProjectCode = async (
 		strategy,
 		platform,
 		projectLibraries,
-		libraryModules,
+		projectLibraryModules,
 		DEFAULT_WORD_SIZE,
 		cycles,
 	);
@@ -35,7 +38,9 @@ export const generateProjectCode = async (
 	// The generated async module is compiled on its own (not through the project
 	// library pipeline), so its per-type handle info must be merged in by hand:
 	// the entry unit references `_AsyncHandlers` as an imported type and needs to
-	// know the module lowered it to a shared `Object<T>` handle.
+	// know the module lowered it to a shared `Object<T>` handle. Modules must see
+	// the same library handle info as the entry so their globals and parameters
+	// lower library types to `Object<T>` too (T-064 bugs C/D).
 	const mergedLibraryObjectInfo = new Map([
 		...(libraryObjectInfo ?? []),
 		...(asyncObjectTypeInfo ?? []),
@@ -49,7 +54,10 @@ export const generateProjectCode = async (
 		libraryModules,
 		DEFAULT_WORD_SIZE,
 		projectLibraryFiles,
+		moduleLibraryModules,
 		cycles,
+		mergedLibraryObjectInfo,
+		projectAsync,
 	);
 
 	const generated =

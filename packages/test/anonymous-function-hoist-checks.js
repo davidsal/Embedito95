@@ -217,9 +217,14 @@ const checkSplitLibraryHoistsToHeaderAndSource = (generated) => {
 			true,
 		),
 		expectEqual(
-			"the split library constant references the hoisted function",
+			"the split library header declares the mutable constant extern",
+			header.includes("extern _AnonymousObject moduleInline;"),
+			true,
+		),
+		expectEqual(
+			"the split library source defines the constant with the hoisted function",
 			hoistedName !== null &&
-				header.includes(`moduleInline = { ${hoistedName} }`),
+				source.includes(`moduleInline = { ${hoistedName} }`),
 			true,
 		),
 		expectEqual(

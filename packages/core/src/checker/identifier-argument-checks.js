@@ -123,6 +123,28 @@ const checkIdentifierNumericArgument = (state, argument, param) => {
 	);
 };
 
+const resolveImportedTypeName = (state, name) => {
+	const resolvedName = state.resolveImportedName?.(name) ?? name;
+	return state.libNameToType[name] ?? state.libNameToType[resolvedName] ?? null;
+};
+
+const resolveIdentifierDeclaredType = (state, argument) => {
+	const declaredType =
+		resolveImportedTypeName(state, argument.name) ??
+		state.variableTypes.resolve(argument.name, argument.loc) ??
+		null;
+	if (declaredType) {
+		return declaredType;
+	}
+	const referencedStatement = state.defined.get(argument.name);
+	const declaration =
+		referencedStatement && getDeclaration(referencedStatement);
+	if (declaration?.init?.type === AST_NODE.identifier) {
+		return resolveImportedTypeName(state, declaration.init.name);
+	}
+	return null;
+};
+
 const checkEnumIdentifierArgument = (state, argument, param) => {
 	const memberEnum = resolveEnumType(
 		argument.name,
@@ -131,10 +153,17 @@ const checkEnumIdentifierArgument = (state, argument, param) => {
 		state.libEnumMembersByType,
 	);
 	if (memberEnum !== param.type) {
+		const declaredType = resolveIdentifierDeclaredType(state, argument);
+		// An imported constant keeps its nominal enum type across the module
+		// boundary (`export const LED: Pin = Pin.9` imported into main). Its
+		// declaration is not in `state.defined`, so the type recorded in
+		// `libNameToType`/`variableTypes` is the source of truth for identity.
+		if (declaredType === param.type) {
+			return;
+		}
 		const isKnownType =
 			state.libNameToType[argument.name] !== undefined ||
-			state.functionParameterCount[state.resolveImportedName(argument.name)] !==
-				undefined;
+			state.functionParameterCount[argument.name] !== undefined;
 		const referencedStatement = state.defined.get(argument.name);
 
 		if (!referencedStatement && !isKnownType) {
@@ -153,9 +182,7 @@ const checkEnumIdentifierArgument = (state, argument, param) => {
 		}
 		const actualType = state.libEnumTypeNames.has(argument.name)
 			? "enum"
-			: (state.libNameToType[argument.name] ??
-				state.variableTypes.resolve(argument.name, argument.loc) ??
-				"unknown");
+			: (declaredType ?? "unknown");
 		state.errors.push(
 			makeDiagnostic({
 				code: ERROR_CODE.argumentTypeMismatch,

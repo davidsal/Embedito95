@@ -70,6 +70,7 @@ const compileProjectLibrary = (
 		libraryFunctions: compileParameters.projectLibraries.libraryFunctions,
 		libraryEnumInfo: compileParameters.projectLibraries.libraryEnumInfo,
 		libraryObjectTypes: compileParameters.projectLibraries.libraryObjectTypes,
+		libraryTypes: compileParameters.projectLibraries.libraryTypes,
 		libraryNamespaces: compileParameters.projectLibraries.libraryNamespaces,
 		namespace,
 		cycles: compileParameters.cycles,

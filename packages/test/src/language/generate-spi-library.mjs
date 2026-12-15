@@ -27,6 +27,13 @@ const buildReport = () => {
 	});
 	const cases = [
 		{
+			label: "isValid infers boolean without diagnostics",
+			probes: ["active"],
+			body: `import { SPI, getSPI } from '@embedito95/spi'
+const bus = getSPI(SPI.1)
+export const active = bus.isValid()`,
+		},
+		{
 			label: "transfer infers u8 and transferBuffer infers u8[]",
 			probes: ["received", "exchanged"],
 			body: `import { SPI, getSPI } from '@embedito95/spi'

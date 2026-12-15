@@ -12,6 +12,7 @@ import {
 	loadProjectLibraries,
 	MAIN_FILE,
 	mergeModuleLibraries,
+	resolveSignatureReturnType,
 	STRATEGIES_DIRECTORY_NAME,
 	UTF8,
 } from "embedito95-core";
@@ -192,7 +193,10 @@ export const withLocalModules = (libraries, documentPath) => {
 	try {
 		const projectRoot = findProjectRoot(dirname(documentPath));
 		const extraDirectories = projectRoot ? [projectRoot] : [];
-		const localModules = loadLocalModules(documentPath, { extraDirectories });
+		const localModules = loadLocalModules(documentPath, {
+			extraDirectories,
+			libraries,
+		});
 		return mergeModuleLibraries(
 			libraries,
 			localModules.librariesFor(documentPath),
@@ -234,7 +238,10 @@ export const loadProjectLibraryExports = (documentUri) => {
 	try {
 		const documentPath = fileURLToPath(documentUri);
 		const documentDirectory = dirname(documentPath);
-		const libraries = loadLibrariesFromContext(documentDirectory);
+		const libraries = withLocalModules(
+			loadLibrariesFromContext(documentDirectory),
+			documentPath,
+		);
 		const exports = [];
 
 		for (const [libraryName, functions] of Object.entries(
@@ -246,7 +253,8 @@ export const loadProjectLibraryExports = (documentUri) => {
 					library: libraryName,
 					kind: "function",
 					params: functionInfo.params,
-					returnType: functionInfo.returnType,
+					returnType: resolveSignatureReturnType(functionInfo, null),
+					async: functionInfo.async === true,
 					signatures: functionInfo.signatures ?? null,
 				});
 			}

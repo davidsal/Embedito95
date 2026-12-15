@@ -1,5 +1,8 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { getImportEffectiveName } from "../checker/imports.js";
+import { buildLibraryFunctionDefinitions } from "../checker/library-types.js";
+import { resolveDefinitionReturnType } from "../checker/overloads.js";
 import {
 	AST_NODE,
 	E95_EXTENSION,
@@ -79,20 +82,26 @@ const collectRelativeImports = (ast) => {
 	return imports;
 };
 
+const collectLibraryImports = (ast) => {
+	const imports = [];
+
+	for (const statement of ast.body) {
+		if (
+			statement.type === AST_NODE.importDeclaration &&
+			!isRelativeSource(statement.source)
+		) {
+			imports.push(statement.source);
+		}
+	}
+
+	return imports;
+};
+
 const readModule = (path) => {
 	const source = readFileSync(path, UTF8);
 	const { tokens } = tokenize(source);
 	const { ast, comments } = parse(tokens);
 	const name = moduleName(path);
-	const libraryEnumInfo = {};
-	const libraryObjectTypes = {};
-	const { exportNames, functions, types } = processLibraryAST(
-		ast,
-		path,
-		libraryEnumInfo,
-		libraryObjectTypes,
-		{ onlyExported: true, comments },
-	);
 
 	return {
 		path,
@@ -100,13 +109,141 @@ const readModule = (path) => {
 		namespace: `${MODULE_PREFIX}${sanitizeNamespace(name)}`,
 		source,
 		ast,
-		exports: exportNames,
-		functions,
-		types,
-		enumInfo: libraryEnumInfo[path] ?? null,
-		objectTypes: libraryObjectTypes[path] ?? {},
+		comments,
 		imports: collectRelativeImports(ast),
+		libraryImports: collectLibraryImports(ast),
 	};
+};
+
+const buildImportTypeMaps = (info, libraries, byPath) => {
+	const importedEnums = new Map();
+	const importedTypes = new Map();
+	const pathBySource = new Map(
+		info.imports.map((imported) => {
+			return [imported.source, imported.path];
+		}),
+	);
+
+	for (const statement of info.ast.body) {
+		if (statement.type !== AST_NODE.importDeclaration) {
+			continue;
+		}
+		const isRelative = isRelativeSource(statement.source);
+		const dependency = isRelative
+			? byPath.get(pathBySource.get(statement.source))
+			: null;
+		const enumInfo = isRelative
+			? (dependency?.enumInfo ?? null)
+			: (libraries?.libraryEnumInfo?.[statement.source] ?? null);
+		const types = isRelative
+			? (dependency?.types ?? null)
+			: (libraries?.libraryTypes?.[statement.source] ?? null);
+
+		for (const specifier of statement.specifiers) {
+			const localName = getImportEffectiveName(specifier);
+			const originalName = specifier.name;
+			if (enumInfo?.typeNames?.has(originalName)) {
+				importedEnums.set(localName, { typeName: originalName, enumInfo });
+			}
+			if (types && types[originalName] !== undefined) {
+				importedTypes.set(localName, types[originalName]);
+			}
+		}
+	}
+
+	return { importedEnums, importedTypes };
+};
+
+const resolveImportedEnumMemberType = (
+	importedEnums,
+	objectName,
+	memberName,
+) => {
+	const entry = importedEnums.get(objectName);
+	if (!entry) {
+		return null;
+	}
+	const declarations = entry.enumInfo.declarations?.[entry.typeName];
+	if (
+		Array.isArray(declarations) &&
+		declarations.some((member) => {
+			return member.name === memberName;
+		})
+	) {
+		return entry.typeName;
+	}
+	return null;
+};
+
+const resolveImportedType = (importedTypes, name) => {
+	return importedTypes.get(name) ?? null;
+};
+
+const buildModuleFunctionDefinitions = (info, libraries, byPath) => {
+	const libraryFunctions = { ...(libraries?.libraryFunctions ?? {}) };
+	for (const imported of info.imports) {
+		if (!imported.path) {
+			continue;
+		}
+		const dependency = byPath.get(imported.path);
+		if (!dependency?.functions) {
+			continue;
+		}
+		libraryFunctions[imported.source] = dependency.functions;
+	}
+	return buildLibraryFunctionDefinitions(libraryFunctions, info.ast);
+};
+
+const makeInitializerTypeResolver = (definitions) => {
+	return (initializer) => {
+		if (initializer?.type !== AST_NODE.callExpression) {
+			return null;
+		}
+		if (initializer.callee?.type !== AST_NODE.identifier) {
+			return null;
+		}
+		const definition = definitions[initializer.callee.name];
+		if (!definition) {
+			return null;
+		}
+		return resolveDefinitionReturnType(definition, [], 0);
+	};
+};
+
+const populateModuleInfo = (info, libraries, byPath) => {
+	const libraryEnumInfo = {};
+	const libraryObjectTypes = {};
+	const { importedEnums, importedTypes } = buildImportTypeMaps(
+		info,
+		libraries,
+		byPath,
+	);
+	const functionDefinitions = buildModuleFunctionDefinitions(
+		info,
+		libraries,
+		byPath,
+	);
+	const { exportNames, functions, types } = processLibraryAST(
+		info.ast,
+		info.path,
+		libraryEnumInfo,
+		libraryObjectTypes,
+		{
+			onlyExported: true,
+			comments: info.comments,
+			enumMemberResolver: resolveImportedEnumMemberType.bind(
+				null,
+				importedEnums,
+			),
+			importedTypeResolver: resolveImportedType.bind(null, importedTypes),
+			initializerTypeResolver: makeInitializerTypeResolver(functionDefinitions),
+		},
+	);
+	info.exports = exportNames;
+	info.functions = functions;
+	info.types = types;
+	info.enumInfo = libraryEnumInfo[info.path] ?? null;
+	info.objectTypes = libraryObjectTypes[info.path] ?? {};
 };
 
 const readEntryImports = (entryPath) => {
@@ -190,7 +327,7 @@ const makeLibrariesResolver = (entryPath, entryImports, byPath) => {
 };
 
 export const loadLocalModules = (entryPath, options = {}) => {
-	const { extraDirectories = [] } = options;
+	const { extraDirectories = [], libraries = null } = options;
 	const graph = { byPath: new Map(), order: [] };
 	const entryDirectories = [dirname(entryPath), ...extraDirectories];
 	const entryImports = readEntryImports(entryPath);
@@ -202,6 +339,12 @@ export const loadLocalModules = (entryPath, options = {}) => {
 		}
 		imported.path = resolved;
 		visitModule(resolved, graph);
+	}
+
+	// Dependencies are pushed before their importers, so module types can
+	// resolve imported enums/constants after the graph is built.
+	for (const info of graph.order) {
+		populateModuleInfo(info, libraries, graph.byPath);
 	}
 
 	const librariesFor = makeLibrariesResolver(
@@ -217,6 +360,45 @@ export const loadLocalModules = (entryPath, options = {}) => {
 		entryLibraries: buildImportOverlay(entryImports, graph.byPath),
 		librariesFor,
 	};
+};
+
+export const applyLoweredModuleMetadata = (moduleInfo, result) => {
+	const libraryEnumInfo = {};
+	const libraryObjectTypes = {};
+	const { exportNames, functions, types } = processLibraryAST(
+		result.ast,
+		moduleInfo.path,
+		libraryEnumInfo,
+		libraryObjectTypes,
+		{
+			onlyExported: true,
+			comments: [],
+		},
+	);
+	const removed = new Set(result.removedExportedAsync ?? []);
+	const generated = new Set(result.generatedExportNames ?? []);
+	for (const name of removed) {
+		moduleInfo.exports.delete(name);
+		delete moduleInfo.functions[name];
+		delete moduleInfo.types[name];
+	}
+	const generatedObjectTypes = libraryObjectTypes[moduleInfo.path] ?? {};
+	for (const name of generated) {
+		if (exportNames.has(name)) {
+			moduleInfo.exports.add(name);
+		}
+		if (functions[name]) {
+			moduleInfo.functions[name] = functions[name];
+		}
+		if (types[name] !== undefined) {
+			moduleInfo.types[name] = types[name];
+		}
+		if (generatedObjectTypes[name]) {
+			moduleInfo.objectTypes[name] = generatedObjectTypes[name];
+		}
+	}
+	moduleInfo.source = result.source;
+	return moduleInfo;
 };
 
 export const mergeModuleLibraries = (libraries, overlay) => {

@@ -61,6 +61,9 @@ struct I2CBusBody {
 	bool receiveActive = false;
 };
 
+// An I2CBus obtained from an unknown selector is inactive: it owns no body,
+// `isValid()` reports false, and every method below is a safe no-op. This keeps
+// a selector outside the I2C enum from dereferencing an empty handle.
 class I2CBus {
 public:
 	I2CBus() : body_() {}
@@ -71,6 +74,10 @@ public:
 		this->body_->sda = sda;
 		this->body_->scl = scl;
 		this->body_->readIndex = 0;
+	}
+
+	bool isValid() const {
+		return body_.hasValue();
 	}
 
 	void initialize() const;

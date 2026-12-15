@@ -59,6 +59,7 @@ export const buildParameterTypeResolver = (
 	allExports,
 	importAliases,
 	wordSize,
+	importOrigins = null,
 ) => {
 	const declaredParameterTypes = buildParameterTypesByName(
 		syntaxTree,
@@ -72,6 +73,7 @@ export const buildParameterTypeResolver = (
 			importAliases,
 			argumentTypes,
 			wordSize,
+			importOrigins,
 		);
 
 		if (signature) {
@@ -112,6 +114,7 @@ export const resolveCallExpressionType = (init, context) => {
 		context.importAliases,
 		argumentTypes,
 		context.hoverWordSize,
+		context.importOrigins,
 	);
 };
 

@@ -2,7 +2,10 @@ import { AST_NODE, DATA_TYPE } from "../constants.js";
 import { inferArrayElementType } from "./arrays.js";
 import { resolveExpressionType } from "./expressions.js";
 import { encodeFunctionType } from "./object-shapes.js";
-import { getFunctionSignatures } from "./overloads.js";
+import {
+	getFunctionSignatures,
+	resolveSignatureReturnType,
+} from "./overloads.js";
 import { inferFunctionReturnType } from "./return-inference.js";
 import { resolveWordDataType } from "./type-resolution.js";
 import { isBefore } from "./types.js";
@@ -239,7 +242,7 @@ const signatureFromLibraryDefinition = (definition) => {
 		params: (signature.params ?? []).map((param) => {
 			return { type: param.type ?? null };
 		}),
-		returnType: signature.returnType ?? null,
+		returnType: resolveSignatureReturnType(definition, signature),
 	};
 };
 

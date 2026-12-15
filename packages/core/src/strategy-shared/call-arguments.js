@@ -58,8 +58,7 @@ export const resolveCallSignature = (node, calleeName, context) => {
 	if (localBinding && !localBinding.functionExpression) {
 		return null;
 	}
-	const originalName = context.resolveImportedName?.(calleeName) ?? calleeName;
-	const definition = context.libFunctionDefinitions?.[originalName];
+	const definition = context.libFunctionDefinitions?.[calleeName];
 	if (!definition) {
 		return null;
 	}

@@ -78,7 +78,7 @@ const truthinessKind = (context, type) => {
 const renderRawOperand = (node, context, lines) => {
 	if (node?.type === AST_NODE.identifier) {
 		const originalName = context.resolveImportedName?.(node.name) ?? node.name;
-		const namespace = context.importNamespaces?.get(originalName);
+		const namespace = context.importNamespaces?.get(node.name);
 		return namespace ? `${namespace}::${originalName}` : originalName;
 	}
 	return renderExpression(node, context, lines);

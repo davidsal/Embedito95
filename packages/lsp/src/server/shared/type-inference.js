@@ -5,6 +5,7 @@ import {
 	resolveNarrowedTypeAt,
 	resolveOverloadSignature,
 	resolveProjectTypes,
+	resolveSignatureReturnType,
 	resolveWordDataType,
 } from "embedito95-core";
 
@@ -57,7 +58,25 @@ export const collectProjectObjectTypes = (syntaxTree, allExports) => {
 // local import alias to match the export's original name. Hover needs the whole
 // export (parameters included) when a function is bound as a value, not only its
 // return type.
-export const findLibraryFunctionExport = (name, allExports, importAliases) => {
+export const findLibraryFunctionExport = (
+	name,
+	allExports,
+	importAliases,
+	importOrigins = null,
+) => {
+	const origin = importOrigins?.get(name);
+	if (origin) {
+		const sourcedExport = allExports?.find((exportItem) => {
+			return (
+				exportItem.name === origin.name &&
+				exportItem.library === origin.source &&
+				exportItem.kind === "function"
+			);
+		});
+		if (sourcedExport) {
+			return sourcedExport;
+		}
+	}
 	const originalName = importAliases?.get(name) ?? name;
 	return (
 		allExports?.find((exportItem) => {
@@ -75,25 +94,36 @@ export const resolveLibraryCallSignature = (
 	importAliases,
 	argumentTypes = [],
 	wordSize = 0,
+	importOrigins = null,
 ) => {
 	const libraryFunction = findLibraryFunctionExport(
 		name,
 		allExports,
 		importAliases,
+		importOrigins,
 	);
 
 	if (!libraryFunction) {
 		return null;
 	}
-	return resolveOverloadSignature(
-		{
-			params: libraryFunction.params,
-			returnType: libraryFunction.returnType,
-			signatures: libraryFunction.signatures,
-		},
+	const definition = {
+		params: libraryFunction.params,
+		returnType: libraryFunction.returnType,
+		signatures: libraryFunction.signatures,
+		async: libraryFunction.async === true,
+	};
+	const signature = resolveOverloadSignature(
+		definition,
 		argumentTypes,
 		wordSize,
 	);
+	if (!signature) {
+		return null;
+	}
+	return {
+		...signature,
+		returnType: resolveSignatureReturnType(definition, signature),
+	};
 };
 
 export const resolveLibraryReturnType = (
@@ -102,6 +132,7 @@ export const resolveLibraryReturnType = (
 	importAliases,
 	argumentTypes = [],
 	wordSize = 0,
+	importOrigins = null,
 ) => {
 	const signature = resolveLibraryCallSignature(
 		name,
@@ -109,6 +140,7 @@ export const resolveLibraryReturnType = (
 		importAliases,
 		argumentTypes,
 		wordSize,
+		importOrigins,
 	);
 	return signature?.returnType ?? null;
 };
@@ -117,6 +149,7 @@ export const createLibraryCallTypeResolver = (
 	allExports,
 	importAliases,
 	wordSize = 0,
+	importOrigins = null,
 ) => {
 	return (calleeName, argumentTypes = []) => {
 		return resolveLibraryReturnType(
@@ -125,6 +158,7 @@ export const createLibraryCallTypeResolver = (
 			importAliases,
 			argumentTypes,
 			wordSize,
+			importOrigins,
 		);
 	};
 };
@@ -133,7 +167,25 @@ export const createLibraryCallTypeResolver = (
 // reapplying the local import alias to match the export's original name. It lets
 // `resolveNameType` answer for names like `console` that live in the library
 // surface, not in the project's local `variableTypes`.
-export const resolveLibraryConstantType = (name, allExports, importAliases) => {
+export const resolveLibraryConstantType = (
+	name,
+	allExports,
+	importAliases,
+	importOrigins = null,
+) => {
+	const origin = importOrigins?.get(name);
+	if (origin) {
+		const sourcedConstant = allExports.find((exportItem) => {
+			return (
+				exportItem.name === origin.name &&
+				exportItem.library === origin.source &&
+				exportItem.kind === "constant"
+			);
+		});
+		if (sourcedConstant) {
+			return sourcedConstant.type ?? null;
+		}
+	}
 	const originalName = importAliases?.get(name) ?? name;
 	const libraryConstant = allExports.find((exportItem) => {
 		return exportItem.name === originalName && exportItem.kind === "constant";
@@ -145,11 +197,17 @@ export const resolveLibraryConstantType = (name, allExports, importAliases) => {
 // Resolves the callable signature of an imported library function used as a
 // value (e.g. stored in an object field). It lets hover answer for names like
 // `bitMask` that live in the library surface but are not constants.
-export const resolveLibraryFunctionType = (name, allExports, importAliases) => {
+export const resolveLibraryFunctionType = (
+	name,
+	allExports,
+	importAliases,
+	importOrigins = null,
+) => {
 	const libraryFunction = findLibraryFunctionExport(
 		name,
 		allExports,
 		importAliases,
+		importOrigins,
 	);
 
 	if (!libraryFunction) {
@@ -170,6 +228,7 @@ export const createVariableTypeResolver = (
 	allExports,
 	importAliases,
 	narrowingRegions = null,
+	importOrigins = null,
 ) => {
 	return (resolvedName, location) => {
 		const variableType = narrowingRegions
@@ -183,8 +242,18 @@ export const createVariableTypeResolver = (
 
 		return (
 			variableType ??
-			resolveLibraryConstantType(resolvedName, allExports, importAliases) ??
-			resolveLibraryFunctionType(resolvedName, allExports, importAliases)
+			resolveLibraryConstantType(
+				resolvedName,
+				allExports,
+				importAliases,
+				importOrigins,
+			) ??
+			resolveLibraryFunctionType(
+				resolvedName,
+				allExports,
+				importAliases,
+				importOrigins,
+			)
 		);
 	};
 };
@@ -193,8 +262,14 @@ export const createVariableTypeResolver = (
 // inference, the same pipeline `check()` runs. The language server must not
 // reimplement it: doing so lets hover/completions drift from codegen.
 export const buildProjectTypeInference = (options) => {
-	const { syntaxTree, allExports, importAliases, platform, narrowingRegions } =
-		options;
+	const {
+		syntaxTree,
+		allExports,
+		importAliases,
+		importOrigins = null,
+		platform,
+		narrowingRegions,
+	} = options;
 	const wordSize = platform?.specs?.wordSize ?? DEFAULT_WORD_SIZE;
 	const wordType = resolveWordDataType(wordSize);
 	const objectTypes = collectProjectObjectTypes(syntaxTree, allExports);
@@ -202,6 +277,7 @@ export const buildProjectTypeInference = (options) => {
 		allExports,
 		importAliases,
 		wordSize,
+		importOrigins,
 	);
 	const { variableTypes, resolveCallType } = resolveProjectTypes(
 		syntaxTree,
@@ -222,6 +298,7 @@ export const buildProjectTypeInference = (options) => {
 			allExports,
 			importAliases,
 			narrowingRegions ?? null,
+			importOrigins,
 		),
 	};
 };

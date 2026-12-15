@@ -100,6 +100,9 @@ inline I2CStatus resolveArduinoStatus(u8 rawStatus) {
 
 } // namespace i2c_detail
 
+// An I2CBus obtained from an unknown selector is inactive: it owns no body,
+// `isValid()` reports false, and every method below is a safe no-op. This keeps
+// a selector outside the I2C enum from dereferencing an empty handle.
 class I2CBus {
 public:
 	I2CBus() : body_() {}
@@ -111,7 +114,14 @@ public:
 		this->body_->scl = scl;
 	}
 
+	bool isValid() const {
+		return body_.hasValue();
+	}
+
 	void initialize() const {
+		if (!isValid()) {
+			return;
+		}
 #if defined(ARDUINO_ARCH_ESP32)
 		body_->handle->begin(body_->sda, body_->scl);
 #else
@@ -120,10 +130,16 @@ public:
 	}
 
 	void setClock(u32 frequency) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->setClock(frequency);
 	}
 
 	void close() const {
+		if (!isValid()) {
+			return;
+		}
 		body_->writeActive = false;
 		body_->writeLength = 0;
 		body_->writeOverflowed = false;
@@ -138,6 +154,9 @@ public:
 	}
 
 	void beginWrite(u8 address) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->writeAddress = address;
 		body_->writeLength = 0;
 		body_->writeOverflowed = false;
@@ -146,6 +165,9 @@ public:
 	}
 
 	void sendByte(u8 value) const {
+		if (!isValid()) {
+			return;
+		}
 		if (!body_->writeActive) {
 			return;
 		}
@@ -158,6 +180,9 @@ public:
 	}
 
 	I2CStatus endWrite() const {
+		if (!isValid()) {
+			return I2CStatus::OTHER;
+		}
 		if (!body_->writeActive) {
 			return I2CStatus::OTHER;
 		}
@@ -178,18 +203,30 @@ public:
 	}
 
 	u8 requestFrom(u8 address, u8 quantity) const {
+		if (!isValid()) {
+			return 0;
+		}
 		return (u8)body_->handle->requestFrom(address, quantity);
 	}
 
 	u8 read() const {
+		if (!isValid()) {
+			return 0;
+		}
 		return (u8)body_->handle->read();
 	}
 
 	u8 available() const {
+		if (!isValid()) {
+			return 0;
+		}
 		return (u8)body_->handle->available();
 	}
 
 	void initializeSlave(u8 address) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->handle->begin(address);
 		body_->handle->onReceive(i2c_detail::dispatchReceive);
 		body_->handle->onRequest(i2c_detail::dispatchRequest);
@@ -199,18 +236,27 @@ public:
 	}
 
 	void onReceive(void (*handler)()) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->receiveHandler = handler;
 		body_->handle->onReceive(i2c_detail::dispatchReceive);
 		i2c_detail::activeSlaveBody = body_.pointer();
 	}
 
 	void onRequest(void (*handler)()) const {
+		if (!isValid()) {
+			return;
+		}
 		body_->requestHandler = handler;
 		body_->handle->onRequest(i2c_detail::dispatchRequest);
 		i2c_detail::activeSlaveBody = body_.pointer();
 	}
 
 	void sendResponse(const core_array::Array<u8> &data) const {
+		if (!isValid()) {
+			return;
+		}
 		if (!body_->requestActive) {
 			return;
 		}
@@ -257,6 +303,7 @@ inline I2CBus getI2C(I2C selector) {
 			return bus;
 		}
 		default:
+			// An unknown selector yields an inactive handle (isValid() reports false).
 			return I2CBus();
 	}
 }

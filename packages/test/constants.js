@@ -278,6 +278,30 @@ export const TEMPLATE_CODEGEN_GUARD_UNIT_CHECKS_GROUP =
 export const TEMPLATE_CODEGEN_GUARD_TEMP_DIRECTORY_PREFIX =
 	"embedito95-template-codegen-guard-";
 export const CALL_TARGET_TEMP_DIRECTORY_PREFIX = "embedito95-call-target-";
+export const LOCAL_MODULE_ALIAS_UNIT_CHECKS_GROUP = "local-module-alias";
+export const LOCAL_MODULE_ALIAS_TEMP_DIRECTORY_PREFIX =
+	"embedito95-local-module-alias-";
+export const LOCAL_MODULE_LIBRARY_INCLUDE_UNIT_CHECKS_GROUP =
+	"local-module-library-include";
+export const LOCAL_MODULE_LIBRARY_INCLUDE_TEMP_DIRECTORY_PREFIX =
+	"embedito95-local-module-library-include-";
+export const LOCAL_MODULE_ASYNC_UNIT_CHECKS_GROUP = "local-module-async";
+export const LOCAL_MODULE_ASYNC_TEMP_DIRECTORY_PREFIX =
+	"embedito95-local-module-async-";
+export const LOCAL_MODULE_HANDLE_UNIT_CHECKS_GROUP = "local-module-handle";
+export const LOCAL_MODULE_HANDLE_TEMP_DIRECTORY_PREFIX =
+	"embedito95-local-module-handle-";
+export const LOCAL_MODULE_ENUM_IDENTITY_UNIT_CHECKS_GROUP =
+	"local-module-enum-identity";
+export const LOCAL_MODULE_ENUM_IDENTITY_TEMP_DIRECTORY_PREFIX =
+	"embedito95-local-module-enum-identity-";
+export const LOCAL_MODULE_SINGLETON_IDENTITY_UNIT_CHECKS_GROUP =
+	"local-module-singleton-identity";
+export const LOCAL_MODULE_SINGLETON_IDENTITY_TEMP_DIRECTORY_PREFIX =
+	"embedito95-local-module-singleton-identity-";
+export const LOCAL_MODULE_AWAIT_UNIT_CHECKS_GROUP = "local-module-await";
+export const LOCAL_MODULE_AWAIT_TEMP_DIRECTORY_PREFIX =
+	"embedito95-local-module-await-";
 export const SUPPORTED_PLATFORMS_UNIT_CHECKS_GROUP = "supported-platforms";
 export const TEST_COMPILE_UNIT_CHECKS_GROUP = "test-compile";
 export const LINT_SCRIPT_NAME = "lint";

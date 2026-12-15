@@ -49,6 +49,9 @@ static void restoreSettings(const SpiSavedSettings &saved, SPI_TypeDef *handle) 
 }
 
 void SpiBus::initialize() const {
+	if (!isValid()) {
+		return;
+	}
 	_e95_enableSpiClock(body_->handle);
 
 	core_gpio::_e95_setPinAlternate(body_->sck);
@@ -69,6 +72,9 @@ void SpiBus::initialize() const {
 }
 
 void SpiBus::close() const {
+	if (!isValid()) {
+		return;
+	}
 	disableAfterTransferComplete(body_->handle);
 	setPinInactive(body_->sck);
 	setPinInactive(body_->mosi);
@@ -82,6 +88,9 @@ void SpiBus::close() const {
 }
 
 void SpiBus::setClockDivider(u16 divider) const {
+	if (!isValid()) {
+		return;
+	}
 	switch (divider) {
 		case spi_detail::CLOCK_DIVISOR_2: {
 			LL_SPI_SetBaudRatePrescaler(body_->handle, LL_SPI_BAUDRATEPRESCALER_DIV2);
@@ -119,12 +128,18 @@ void SpiBus::setClockDivider(u16 divider) const {
 }
 
 void SpiBus::setBitOrder(SpiBitOrder order) const {
+	if (!isValid()) {
+		return;
+	}
 	const u32 bitOrder = (order == SpiBitOrder::MSB_FIRST) ? LL_SPI_MSB_FIRST : LL_SPI_LSB_FIRST;
 	body_->bitOrder = order;
 	LL_SPI_SetTransferBitOrder(body_->handle, bitOrder);
 }
 
 void SpiBus::setClockMode(SpiClockMode mode) const {
+	if (!isValid()) {
+		return;
+	}
 	u32 polarity = LL_SPI_POLARITY_LOW;
 	u32 phase = LL_SPI_PHASE_1EDGE;
 
@@ -152,6 +167,9 @@ void SpiBus::setClockMode(SpiClockMode mode) const {
 }
 
 void SpiBus::beginTransaction(u16 clockDivider, SpiClockMode mode, SpiBitOrder bitOrder) const {
+	if (!isValid()) {
+		return;
+	}
 	if (body_->transactionDepth >= spi_detail::TRANSACTION_DEPTH_CAPACITY) {
 		return;
 	}
@@ -173,6 +191,9 @@ void SpiBus::beginTransaction(u16 clockDivider, SpiClockMode mode, SpiBitOrder b
 }
 
 void SpiBus::endTransaction() const {
+	if (!isValid()) {
+		return;
+	}
 	if (body_->transactionDepth == 0) {
 		return;
 	}
@@ -184,6 +205,9 @@ void SpiBus::endTransaction() const {
 }
 
 u8 SpiBus::transfer(u8 data) const {
+	if (!isValid()) {
+		return 0;
+	}
 	while (!LL_SPI_IsActiveFlag_TXE(body_->handle));
 	LL_SPI_TransmitData8(body_->handle, data);
 	while (!LL_SPI_IsActiveFlag_RXNE(body_->handle));
@@ -191,6 +215,9 @@ u8 SpiBus::transfer(u8 data) const {
 }
 
 u16 SpiBus::transfer16(u16 value) const {
+	if (!isValid()) {
+		return 0;
+	}
 	const u16 received = spi_detail::transferWord(
 		*this,
 		value,
@@ -202,12 +229,18 @@ u16 SpiBus::transfer16(u16 value) const {
 }
 
 core_array::Array<u8> SpiBus::transferBuffer(const core_array::Array<u8> &data) const {
+	if (!isValid()) {
+		return core_array::Array<u8>();
+	}
 	core_array::Array<u8> received;
 	spi_detail::transferBytes(*this, data, &received);
 	return received;
 }
 
 void SpiBus::write(const core_array::Array<u8> &data) const {
+	if (!isValid()) {
+		return;
+	}
 	core_array::Array<u8> *discard = nullptr;
 	spi_detail::transferBytes(*this, data, discard);
 }

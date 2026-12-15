@@ -160,7 +160,7 @@ const SERIAL_METHOD_HOVER_CASES = [
 ];
 
 const SERIAL2_COMPLETION_LABELS =
-	"initialize,close,flushOutput,send,sendLine,read,peekByte,getWriteSpace,readBlock,readBlockUntil,sendBuffer,readLine,readTextUntil,readText,findText,findTextUntil,readInteger,readFloat,setReadTimeout,getReadTimeout,hasData";
+	"isValid,initialize,close,flushOutput,send,sendLine,read,peekByte,getWriteSpace,readBlock,readBlockUntil,sendBuffer,readLine,readTextUntil,readText,findText,findTextUntil,readInteger,readFloat,setReadTimeout,getReadTimeout,hasData";
 
 const SERIAL_LIBRARY_CONTEXT = readLibraryContext({
 	libraryPath: SERIAL_LIBRARY_PATH,

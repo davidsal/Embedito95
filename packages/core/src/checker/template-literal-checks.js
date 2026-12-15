@@ -53,8 +53,7 @@ const isFunctionIdentifier = (state, expression) => {
 	if (expression?.type !== AST_NODE.identifier) {
 		return false;
 	}
-	const name = state.resolveImportedName(expression.name);
-	return Object.hasOwn(state.functionDefinitions, name);
+	return Object.hasOwn(state.functionDefinitions, expression.name);
 };
 
 // Walks the receiver chain of a member/index/call expression looking for a

@@ -4,6 +4,12 @@
 // resolveProjectTypes (the same inference the language server uses for
 // hover), reading the real core/i2c/main.e95 through
 // collectLibraryModuleInfo. Diagnostics come from the shared check().
+// isValid infers boolean without diagnostics
+diagnostics:
+- none
+types:
+- active => boolean
+
 // read infers u8
 diagnostics:
 - none

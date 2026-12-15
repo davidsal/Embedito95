@@ -59,13 +59,8 @@ const contextImportedFunctionResolver = (context) => {
 	if (!context.libFunctionDefinitions) {
 		return null;
 	}
-	const resolveImportedName = context.resolveImportedName;
 	return (name) => {
-		return (
-			context.libFunctionDefinitions[
-				resolveImportedName ? resolveImportedName(name) : name
-			] ?? null
-		);
+		return context.libFunctionDefinitions[name] ?? null;
 	};
 };
 

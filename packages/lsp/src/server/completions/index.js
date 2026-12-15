@@ -1,5 +1,6 @@
 import {
 	collectImportAliases,
+	collectImportOrigins,
 	collectNullNarrowing,
 	parse,
 	tokenize,
@@ -97,6 +98,7 @@ const parseCompletionSyntax = (context) => {
 		syntaxTree,
 		allExports: context.allExports,
 		importAliases: collectImportAliases(syntaxTree),
+		importOrigins: collectImportOrigins(syntaxTree),
 		platform: context.platform,
 		narrowingRegions,
 	});

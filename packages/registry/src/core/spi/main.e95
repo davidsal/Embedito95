@@ -34,6 +34,12 @@ export enum SpiClockMode {
  */
 export type SpiBus = {
     /**
+     * Reports whether this handle is bound to a real SPI interface. A handle
+     * obtained for a selector outside `SPI` is inactive and reports false.
+     * @returns True when the handle drives an SPI interface, false otherwise
+     */
+    isValid: () => boolean
+    /**
      * Starts the SPI bus.
      */
     initialize: () => void

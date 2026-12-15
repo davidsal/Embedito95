@@ -2,6 +2,7 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
 	collectImportAliases,
+	collectImportOrigins,
 	collectNullNarrowing,
 	loadProjectEngine,
 	parse,
@@ -125,6 +126,7 @@ const buildContext = (requestParameters, document) => {
 		syntaxTree,
 		comments,
 		importAliases: collectImportAliases(syntaxTree),
+		importOrigins: collectImportOrigins(syntaxTree),
 		line: requestParameters.position.line + 1,
 		column: requestParameters.position.character + 1,
 	};
@@ -136,6 +138,7 @@ const enrichHoverContext = (context, document) => {
 		syntaxTree: context.syntaxTree,
 		allExports: context.allExports,
 		importAliases: context.importAliases,
+		importOrigins: context.importOrigins,
 		platform: context.hoverPlatform,
 	});
 	context.hoverWordSize = inference.wordSize;
@@ -153,6 +156,7 @@ const collectContextCastWarnings = (context) => {
 		context.allExports,
 		context.importAliases,
 		context.hoverWordSize,
+		context.importOrigins,
 	);
 	context.allCastWarnings = collectCastWarnings(
 		context.syntaxTree,

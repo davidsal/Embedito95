@@ -115,13 +115,66 @@ const sortHandlesByTypeDependency = (handles) => {
 // every call site, so their wrapper would be dead code. Drop a wrapper when the
 // lowered program never references it; its handler/type/enum case stay because
 // the event loop still dispatches real timer tasks.
+export const getHandleAddName = (handle) => {
+	return handle.addName ?? `_${handle.name}${ASYNC_ADD_SUFFIX}`;
+};
+
+export const getHandleMemberName = (handle) => {
+	return handle.memberName ?? toUpperSnakeCase(handle.name);
+};
+
 const filterReachableWrappers = (handles, referencedNames) => {
 	if (!referencedNames) {
 		return handles;
 	}
 	return handles.filter((handle) => {
-		return referencedNames.has(`_${handle.name}${ASYNC_ADD_SUFFIX}`);
+		return referencedNames.has(getHandleAddName(handle));
 	});
+};
+
+export const buildAddTaskStatement = (sourceLineCount) => {
+	return buildAddTaskNode(sourceLineCount);
+};
+
+export const buildAddWrappers = (
+	handles,
+	synthesizedComments,
+	objectTypes,
+	referencedNames = null,
+) => {
+	const statements = [];
+	const sortedHandles = sortHandlesByTypeDependency(
+		filterReachableWrappers(handles, referencedNames),
+	);
+
+	for (const handle of sortedHandles) {
+		const { typeName, offset, fields, params, childNames, childType } = handle;
+		const addName = getHandleAddName(handle);
+		const members = buildTypeMembers(params, fields, childNames, childType);
+		const { tokens } = tokenize(
+			makeWrapperSource(
+				addName,
+				typeName,
+				members,
+				getHandleMemberName(handle),
+				objectTypes,
+			),
+		);
+		const { ast, comments } = parse(tokens);
+		const [statement] = ast.body;
+		const statementOffset = offset + SYNTHESIZED_WRAPPER_GAP;
+
+		rebaseLines(statement, statementOffset);
+
+		for (const comment of comments) {
+			comment.line += statementOffset;
+			synthesizedComments.push(comment);
+		}
+
+		statements.push(statement);
+	}
+
+	return statements;
 };
 
 export const buildAddStatements = (
@@ -140,39 +193,14 @@ export const buildAddStatements = (
 		statements.push(buildAddTaskNode(sourceLineCount));
 	}
 
-	for (const {
-		name,
-		typeName,
-		offset,
-		fields,
-		params,
-		childNames,
-		childType,
-	} of sortedHandles) {
-		const addName = `_${name}${ASYNC_ADD_SUFFIX}`;
-		const members = buildTypeMembers(params, fields, childNames, childType);
-		const { tokens } = tokenize(
-			makeWrapperSource(
-				addName,
-				typeName,
-				members,
-				toUpperSnakeCase(name),
-				objectTypes,
-			),
-		);
-		const { ast, comments } = parse(tokens);
-		const [statement] = ast.body;
-		const statementOffset = offset + SYNTHESIZED_WRAPPER_GAP;
-
-		rebaseLines(statement, statementOffset);
-
-		for (const comment of comments) {
-			comment.line += statementOffset;
-			synthesizedComments.push(comment);
-		}
-
-		statements.push(statement);
-	}
+	statements.push(
+		...buildAddWrappers(
+			handles,
+			synthesizedComments,
+			objectTypes,
+			referencedNames,
+		),
+	);
 
 	return statements;
 };
@@ -218,10 +246,29 @@ const buildAddTaskNode = (sourceLineCount) => {
 	return statement;
 };
 
-export const injectAsyncDeclarations = (ast, handles, sourceLineCount) => {
+export const buildHandleTypeNodes = (handles, sourceLineCount, lineOffset) => {
+	const offset = lineOffset ?? sourceLineCount + ASYNC_TYPE_LINE_OFFSET;
+	return sortHandlesByTypeDependency(handles).map((handle, index) => {
+		const { typeName, fields, params, childNames, childType } = handle;
+		const members = buildTypeMembers(params, fields, childNames, childType);
+		const { tokens } = tokenize(ASYNC_TYPE_SOURCE(typeName, members));
+		const { ast: typeAst } = parse(tokens);
+		const [typeNode] = typeAst.body;
+		rebaseLines(typeNode, offset + index * SYNTHESIZED_STRIDE);
+		return typeNode;
+	});
+};
+
+export const injectAsyncDeclarations = (
+	ast,
+	handles,
+	sourceLineCount,
+	options = {},
+) => {
+	const { typeHandles = handles } = options;
 	const insertIndex = findTypeInsertionIndex(ast);
-	const handleMemberNames = handles.map(({ name }) => {
-		return toUpperSnakeCase(name);
+	const handleMemberNames = handles.map((handle) => {
+		return getHandleMemberName(handle);
 	});
 	const enumNode = buildEnumNode(
 		ASYNC_ENUM_NAME,
@@ -234,19 +281,7 @@ export const injectAsyncDeclarations = (ast, handles, sourceLineCount) => {
 		sourceLineCount + ASYNC_STATUS_ENUM_LINE_OFFSET,
 	);
 	const taskItemNode = buildTaskItemNode(sourceLineCount);
-	const typeNodes = sortHandlesByTypeDependency(handles).map(
-		({ typeName, fields, params, childNames, childType }, index) => {
-			const members = buildTypeMembers(params, fields, childNames, childType);
-			const { tokens } = tokenize(ASYNC_TYPE_SOURCE(typeName, members));
-			const { ast: typeAst } = parse(tokens);
-			const [typeNode] = typeAst.body;
-			rebaseLines(
-				typeNode,
-				sourceLineCount + ASYNC_TYPE_LINE_OFFSET + index * SYNTHESIZED_STRIDE,
-			);
-			return typeNode;
-		},
-	);
+	const typeNodes = buildHandleTypeNodes(typeHandles, sourceLineCount);
 	const nodes = [enumNode, statusNode, taskItemNode, ...typeNodes];
 	ast.body.splice(insertIndex, 0, ...nodes);
 	return { insertIndex: insertIndex + nodes.length, nodes };
