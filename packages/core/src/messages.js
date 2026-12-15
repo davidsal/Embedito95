@@ -29,6 +29,8 @@ const DIAG_MESSAGES = {
 	[ERROR_CODE.moduleAliasOutsideProject]:
 		"Module alias '{name}' escapes the project root",
 	[ERROR_CODE.invalidModuleAlias]: "Invalid module alias '{name}'",
+	[ERROR_CODE.invalidModuleAliasConfig]:
+		"Invalid module alias configuration: {detail}",
 	[ERROR_CODE.unknownImport]: "'{name}' is not exported by the library",
 	[ERROR_CODE.libraryLoadFailed]: "Failed to load library '{name}'",
 	[ERROR_CODE.duplicateImport]: "Duplicate import '{name}'",

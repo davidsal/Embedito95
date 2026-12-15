@@ -75,6 +75,7 @@ export const ERROR_CODE = {
 	unknownModuleAlias: `${ERROR_PREFIX}unknownModuleAlias`,
 	moduleAliasOutsideProject: `${ERROR_PREFIX}moduleAliasOutsideProject`,
 	invalidModuleAlias: `${ERROR_PREFIX}invalidModuleAlias`,
+	invalidModuleAliasConfig: `${ERROR_PREFIX}invalidModuleAliasConfig`,
 	unknownImport: `${ERROR_PREFIX}unknownImport`,
 	duplicateImport: `${ERROR_PREFIX}duplicateImport`,
 	wrongArgumentCount: `${ERROR_PREFIX}wrongArgumentCount`,

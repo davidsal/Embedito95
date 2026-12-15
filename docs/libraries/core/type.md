@@ -66,7 +66,9 @@ function, or assigning it to a `string` variable materializes a mutable
 `core_string::String`. Importing an exported flash constant from a local module
 (relative or aliased) preserves the read-only type in the checker and LSP:
 reading is allowed and mutation is rejected with `error.readOnlyFlashString`.
-An exported copy of a flash constant is itself a mutable `string`.
+An exported copy of a flash constant is itself a mutable `string`. Array
+literals (including nested arrays passed as arguments or stored in object
+fields) materialize their `FlashString` leaves the same way.
 
 `int128` backs `i128` and `u128`; `object` backs `type` values. They expose no
 callable API.

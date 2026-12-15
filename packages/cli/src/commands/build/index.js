@@ -53,6 +53,17 @@ const validateProjectConfiguration = (configuration) => {
 		process.exit(1);
 	}
 
+	const aliases = configuration.aliases;
+	if (
+		aliases !== undefined &&
+		(!aliases || typeof aliases !== "object" || Array.isArray(aliases))
+	) {
+		writeErrorLine(
+			`${red("✖")} Invalid "aliases" in config.json: expected an object mapping alias names to paths`,
+		);
+		process.exit(1);
+	}
+
 	const enableCycleCollector =
 		configuration[shared.ENABLE_CYCLE_COLLECTOR_OPTION];
 	if (

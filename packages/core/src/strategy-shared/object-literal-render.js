@@ -13,7 +13,7 @@ import {
 } from "../checker/index.js";
 import { AST_NODE, DATA_TYPE } from "../constants.js";
 import { optionalName } from "./c-types.js";
-import { storageCast } from "./cast.js";
+import { materializeFlashString, storageCast } from "./cast.js";
 import { renderExpression } from "./expression.js";
 import { formatFloat64Literal } from "./float-format.js";
 import { hasFunctionPointerMethods } from "./object-info.js";
@@ -123,6 +123,9 @@ const renderTypedObjectValue = (node, typeName, context, lines) => {
 // its own shared handle (`Object<Point>(Point{…})`).
 const renderArrayElementValue = (elementNode, elementType, context, lines) => {
 	const nestedArrayType = parseArrayType(elementType);
+	if (elementNode?.type === AST_NODE.arrayLiteral && nestedArrayType) {
+		return renderArrayLiteralValue(elementNode, elementType, context, lines);
+	}
 	if (
 		elementNode?.type === AST_NODE.objectLiteral &&
 		!nestedArrayType &&
@@ -130,24 +133,47 @@ const renderArrayElementValue = (elementNode, elementType, context, lines) => {
 	) {
 		return renderTypedObjectValue(elementNode, elementType, context, lines);
 	}
-	return renderExpression(elementNode, context, lines);
+	const rendered = renderExpression(elementNode, context, lines);
+	const sourceType = expressionDataType(
+		elementNode,
+		context.resolveNameType,
+		context.ast,
+		context.floatContext ?? null,
+		context.resolveCallType,
+		context.wordSize,
+		makeThisFieldResolver(context),
+		context.narrowingRegions,
+		makeThisMethodResolver(context),
+		context.objectTypes,
+	);
+	return materializeFlashString(
+		rendered,
+		elementType,
+		sourceType,
+		context.toCType,
+	);
 };
 
-// Builds the expression for an array literal stored as an object field: the
-// enclosing field is a `core_array::Array<E>` member, so it is constructed
+// Builds the expression for an array literal against a known array type: the
+// enclosing container is a `core_array::Array<E>`, so it is constructed
 // element-wise (`core_array::Array<E>(e1, e2, ...)`) via the variadic ctor; an
-// empty array falls back to the default ctor.
-export const renderArrayFieldValue = (node, fieldType, context, lines) => {
-	const arrayType = parseArrayType(fieldType);
-	const elementType = arrayType?.elementType;
+// empty array falls back to the default ctor. Nested array literals recurse
+// with their own inner element type so FlashString leaves materialize at any
+// depth.
+const renderArrayLiteralValue = (node, arrayType, context, lines) => {
+	const elementType = parseArrayType(arrayType)?.elementType;
 	const elements = (node.elements ?? []).map((element) =>
 		renderArrayElementValue(element, elementType, context, lines),
 	);
-	const fullType = context.toCType(fieldType);
+	const fullType = context.toCType(arrayType);
 	if (elements.length === 0) {
 		return `${fullType}()`;
 	}
 	return `${fullType}(${elements.join(", ")})`;
+};
+
+export const renderArrayFieldValue = (node, fieldType, context, lines) => {
+	return renderArrayLiteralValue(node, fieldType, context, lines);
 };
 
 // Renders a single object-literal property value. When the declared field type

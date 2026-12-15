@@ -2800,6 +2800,131 @@ const checkPosixMathPrecision = async ({ clangAvailable }) => {
 	}
 };
 
+const POSIX_FLASH_STRING_PROJECT_NAME = "posix-flash-string-project";
+const POSIX_FLASH_STRING_MODULE_FILE_NAME = "module.e95";
+const POSIX_FLASH_STRING_MODULE_SOURCE = [
+	'export const text = "flash-host"',
+	"export const readLength = (): u16 => {",
+	"    return text.length()",
+	"}",
+	"export const readCharAt = (index: u16): char => {",
+	"    return text.charAt(index)",
+	"}",
+	"export const readIndex = (index: u16): char => {",
+	"    return text[index]",
+	"}",
+].join("\n");
+const POSIX_FLASH_STRING_PROGRAM_SOURCE = [
+	"import { console } from '@embedito95/console'",
+	"import { text, readLength, readCharAt, readIndex } from './module'",
+	"",
+	"const setup = () => {}",
+	"",
+	"const main = () => {",
+	"    setup()",
+	"    console.log(text)",
+	"    console.log(readLength())",
+	"    console.log(readCharAt(1))",
+	"    console.log(readIndex(2))",
+	"}",
+	"",
+	"main()",
+].join("\n");
+const POSIX_FLASH_STRING_EXPECTED_OUTPUT = "flash-host\n10\nl\na";
+const POSIX_FLASH_STRING_CALL = '_E95_FLASH_STRING(text, "flash-host")';
+
+const checkPosixModuleFlashString = async ({ clangAvailable }) => {
+	if (!clangAvailable) {
+		return [
+			expectEqual(
+				"posix module flash string skipped because clang++ is unavailable",
+				clangAvailable,
+				false,
+			),
+		];
+	}
+
+	const projectDirectory = await createPosixProjectWithMain({
+		projectName: POSIX_FLASH_STRING_PROJECT_NAME,
+		mainSource: POSIX_FLASH_STRING_PROGRAM_SOURCE,
+	});
+	writeFileSync(
+		join(projectDirectory, POSIX_FLASH_STRING_MODULE_FILE_NAME),
+		POSIX_FLASH_STRING_MODULE_SOURCE,
+		UTF8,
+	);
+	const buildRootDirectory = join(
+		projectDirectory,
+		BUILD_DIRECTORY_NAME,
+		POSIX_FLASH_STRING_PROJECT_NAME,
+	);
+	const executablePath = join(
+		buildRootDirectory,
+		ARTIFACTS_DIRECTORY_NAME,
+		POSIX_FLASH_STRING_PROJECT_NAME,
+	);
+	const moduleHeaderPath = join(
+		buildRootDirectory,
+		"modules",
+		"module",
+		"mod_module.h",
+	);
+	const stringHeaderPath = join(
+		buildRootDirectory,
+		CORE_LIBRARIES_DIRECTORY_NAME,
+		TYPE_LIBRARY_NAME,
+		artifactFileName(POSIX_STRING_LIBRARY_NAME, HEADER_EXTENSION),
+	);
+
+	try {
+		const buildResult = await runPosixProjectCommand({
+			projectDirectory,
+			command: BUILD_COMMAND,
+			timeout: POSIX_PROGRAM_TIMEOUT_MILLISECONDS,
+		});
+		const compileResult = await runPosixProjectCommand({
+			projectDirectory,
+			command: COMPILE_COMMAND,
+			timeout: POSIX_PROGRAM_TIMEOUT_MILLISECONDS,
+		});
+		const executionResult = existsSync(executablePath)
+			? await runCompiledExecutable(executablePath)
+			: { succeeded: false, output: "" };
+		const moduleHeader = readFileIfPresent(moduleHeaderPath);
+		const stringHeader = readFileIfPresent(stringHeaderPath);
+
+		return [
+			expectEqual(
+				"posix module with an unannotated string const builds",
+				buildResult.succeeded,
+				true,
+			),
+			expectEqual(
+				"posix module with an unannotated string const compiles",
+				compileResult.succeeded,
+				true,
+			),
+			expectEqual(
+				"posix module FlashString is emitted as a flash string literal",
+				moduleHeader.includes(POSIX_FLASH_STRING_CALL),
+				true,
+			),
+			expectEqual(
+				"posix string header defines the flash string macro",
+				stringHeader.includes("#define _E95_FLASH_STRING"),
+				true,
+			),
+			expectEqual(
+				"posix module FlashString reads correctly at runtime",
+				executionResult.output.trim(),
+				POSIX_FLASH_STRING_EXPECTED_OUTPUT,
+			),
+		];
+	} finally {
+		rmSync(projectDirectory, { recursive: true, force: true });
+	}
+};
+
 export const runPosixStrategyChecks = async () => {
 	const clangAvailable = await isClangAvailable();
 	return [
@@ -2841,5 +2966,6 @@ export const runPosixStrategyChecks = async () => {
 		})),
 		...(await runPosixLiveTaskCheck({ clangAvailable })),
 		...(await checkPosixMathPrecision({ clangAvailable })),
+		...(await checkPosixModuleFlashString({ clangAvailable })),
 	];
 };

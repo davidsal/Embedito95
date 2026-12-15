@@ -116,9 +116,14 @@ export const loadProjectLibraries = (projectDir, options = {}) => {
 	} = options;
 	const configPath = join(projectDir, CONFIG_FILE);
 
-	const config = existsSync(configPath)
-		? JSON.parse(readFileSync(configPath, UTF8))
-		: null;
+	let config = null;
+	if (existsSync(configPath)) {
+		try {
+			config = JSON.parse(readFileSync(configPath, UTF8));
+		} catch {
+			config = null;
+		}
+	}
 
 	const corePackageNames = readPackageNames(config?.core);
 	const registeredPackageNames = readPackageNames(config?.libraries);

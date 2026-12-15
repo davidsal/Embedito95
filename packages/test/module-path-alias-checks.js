@@ -133,7 +133,12 @@ const writeValidProjectSources = (projectDirectory) => {
 	writeSource(projectDirectory, "src/panel.e95", PANEL_SOURCE);
 	writeSource(projectDirectory, "local.e95", LOCAL_SOURCE);
 	writeSource(projectDirectory, ENTRY_FILE_NAME, ENTRY_SOURCE);
-	updateConfigurationAliases(projectDirectory, { ui: "./src/ui" });
+	// The `@ui` key normalizes to `ui` and overrides the earlier colliding
+	// entry, so `@ui/widget` must resolve through `./src/ui`.
+	updateConfigurationAliases(projectDirectory, {
+		ui: "./src/wrong",
+		"@ui": "./src/ui",
+	});
 };
 
 const buildProject = async (projectDirectory) => {
@@ -475,6 +480,22 @@ const checkCliAliasErrors = async (projectDirectory) => {
 	];
 };
 
+const makeAliasImportSource = (source) => {
+	return [
+		`import { item } from '${source}'`,
+		"",
+		"const setup = () => {",
+		"  item()",
+		"}",
+		"",
+		"const main = () => {",
+		"  setup()",
+		"}",
+		"",
+		"main()",
+	].join("\n");
+};
+
 export const runModulePathAliasChecks = async () => {
 	const temporaryDirectory = mkdtempSync(
 		join(tmpdir(), MODULE_PATH_ALIAS_TEMP_DIRECTORY_PREFIX),
@@ -527,7 +548,109 @@ export const runModulePathAliasChecks = async () => {
 			),
 			...(await checkCliAliasErrors(projectDirectory)),
 		];
-		return [...validResults, ...invalidResults];
+		updateConfigurationAliases(projectDirectory, {
+			empty: "",
+			numeric: 42,
+			present: "./src/missing-target",
+		});
+		const invalidAliasResults = [
+			...checkInvalidDiagnostic(
+				projectDirectory,
+				"invalid_empty_alias.e95",
+				makeAliasImportSource("@empty/item"),
+				ERROR_CODE.invalidModuleAlias,
+				"Invalid module alias '@empty/item'",
+			),
+			...checkInvalidDiagnostic(
+				projectDirectory,
+				"invalid_numeric_alias.e95",
+				makeAliasImportSource("@numeric/item"),
+				ERROR_CODE.invalidModuleAlias,
+				"Invalid module alias '@numeric/item'",
+			),
+			...checkInvalidDiagnostic(
+				projectDirectory,
+				"invalid_missing_target.e95",
+				makeAliasImportSource("@present"),
+				ERROR_CODE.unknownModuleAlias,
+				"Cannot resolve module alias '@present'",
+			),
+		];
+		updateConfigurationAliases(projectDirectory, ["ui"]);
+		const malformedArrayResults = [
+			...checkInvalidDiagnostic(
+				projectDirectory,
+				"invalid_aliases_array.e95",
+				makeAliasImportSource("@ui/item"),
+				ERROR_CODE.invalidModuleAliasConfig,
+				"'aliases' must be an object mapping alias names to paths",
+			),
+		];
+		const malformedArrayCliError = await captureBuildFailure(
+			projectDirectory,
+			"invalid_missing.e95",
+		);
+		const malformedArrayCliResults = [
+			expectEqual(
+				"CLI build fails on malformed aliases configuration",
+				malformedArrayCliError !== null,
+				true,
+			),
+			expectEqual(
+				"CLI build explains malformed aliases configuration",
+				malformedArrayCliError?.stderr.includes(
+					'Invalid "aliases" in config.json',
+				) ?? false,
+				true,
+			),
+		];
+		updateConfigurationAliases(projectDirectory, "not-an-object");
+		const malformedStringResults = [
+			...checkInvalidDiagnostic(
+				projectDirectory,
+				"invalid_aliases_string.e95",
+				makeAliasImportSource("@ui/item"),
+				ERROR_CODE.invalidModuleAliasConfig,
+				"'aliases' must be an object mapping alias names to paths",
+			),
+		];
+		writeFileSync(join(projectDirectory, CONFIG_FILE), "{ not json", UTF8);
+		const invalidJsonResults = [
+			...checkInvalidDiagnostic(
+				projectDirectory,
+				"invalid_config_json.e95",
+				makeAliasImportSource("@ui/item"),
+				ERROR_CODE.invalidModuleAliasConfig,
+				"config.json is not valid JSON",
+			),
+		];
+		const invalidJsonCliError = await captureBuildFailure(
+			projectDirectory,
+			"invalid_missing.e95",
+		);
+		const invalidJsonCliResults = [
+			expectEqual(
+				"CLI build fails on invalid config.json",
+				invalidJsonCliError !== null,
+				true,
+			),
+			expectEqual(
+				"CLI build explains invalid config.json",
+				invalidJsonCliError?.stderr.includes("config.json is not valid JSON") ??
+					false,
+				true,
+			),
+		];
+		return [
+			...validResults,
+			...invalidResults,
+			...invalidAliasResults,
+			...malformedArrayResults,
+			...malformedArrayCliResults,
+			...malformedStringResults,
+			...invalidJsonResults,
+			...invalidJsonCliResults,
+		];
 	} finally {
 		rmSync(temporaryDirectory, { recursive: true, force: true });
 	}

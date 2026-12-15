@@ -12,5 +12,10 @@ export const loadProjectConfiguration = (
 		writeErrorLine(`${red("✖")} ${missingMessage}`);
 		process.exit(1);
 	}
-	return JSON.parse(readFileSync(configurationPath, UTF8));
+	try {
+		return JSON.parse(readFileSync(configurationPath, UTF8));
+	} catch {
+		writeErrorLine(`${red("✖")} config.json is not valid JSON`);
+		process.exit(1);
+	}
 };

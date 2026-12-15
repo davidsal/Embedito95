@@ -3,6 +3,7 @@ import {
 	getNonNullableType,
 	isNullableType,
 	isNullLiteralNode,
+	parseArrayType,
 } from "../checker/index.js";
 import { AST_NODE, DATA_TYPE } from "../constants.js";
 import { renderAssignmentExpression } from "./assignment-render.js";
@@ -17,6 +18,7 @@ import {
 import { renderExpression } from "./expression.js";
 import { renderParameterDeclaration } from "./function-pointer.js";
 import {
+	renderArrayFieldValue,
 	renderObjectHandleLiteral,
 	renderObjectLiteralForType,
 } from "./object-literal-render.js";
@@ -132,8 +134,26 @@ const renderReturnedAnonymousObject = (
 	// that type has storage fields: an anonymous shape OR a named object type.
 	// Rendering it plain would emit the raw property list, so nullable/array
 	// fields and optional+nullable collapsing (`return { data: [1, 2, 3] }`)
-	// would produce invalid C++ or a silent null.
-	return renderObjectLiteralForType(argument, returnType, context, lines);
+	// would produce invalid C++ or a silent null. A returned array literal is
+	// likewise built against its declared array type so nested arrays and
+	// FlashString leaves render recursively.
+	const renderedObject = renderObjectLiteralForType(
+		argument,
+		returnType,
+		context,
+		lines,
+	);
+	if (renderedObject !== null) {
+		return renderedObject;
+	}
+	const nonNullReturnType = getNonNullableType(returnType);
+	if (
+		argument?.type === AST_NODE.arrayLiteral &&
+		parseArrayType(nonNullReturnType)
+	) {
+		return renderArrayFieldValue(argument, nonNullReturnType, context, lines);
+	}
+	return null;
 };
 
 const renderReturnStatement = (node, context, lines) => {

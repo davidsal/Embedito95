@@ -1,8 +1,10 @@
 import {
 	getNonNullableType,
+	isFlashStringType,
 	isNarrowedAt,
 	isNullableType,
 	isNullLiteralNode,
+	isStringType,
 	parseArrayType,
 } from "../checker/index.js";
 import { resolveObjectFieldType } from "../checker/object-shapes.js";
@@ -143,6 +145,56 @@ const renderNullableAssignmentValue = (
 	return renderOptionalWrap(entry, stored, context.float64Software);
 };
 
+const resolveIndexTargetType = (node, context) => {
+	if (node?.type !== AST_NODE.indexExpression) {
+		return null;
+	}
+	const elementType = parseArrayType(
+		resolveMemberReceiverType(node.object, context),
+	)?.elementType;
+	return elementType &&
+		(isStringType(elementType) || parseArrayType(elementType))
+		? elementType
+		: null;
+};
+
+// An array literal assigned to an array target only needs the typed,
+// element-wise constructor when it contains FlashString leaves (which must be
+// materialized) or nested arrays; plain numeric/empty literals keep their
+// existing brace form.
+const arrayLiteralNeedsTypedRender = (node, arrayType, context) => {
+	const elementType = parseArrayType(arrayType)?.elementType;
+	if (!elementType) {
+		return false;
+	}
+	if (parseArrayType(elementType)) {
+		return (node.elements ?? []).some((element) => {
+			return (
+				element?.type === AST_NODE.arrayLiteral &&
+				arrayLiteralNeedsTypedRender(element, elementType, context)
+			);
+		});
+	}
+	return (node.elements ?? []).some((element) => {
+		if (element?.type === AST_NODE.arrayLiteral) {
+			return false;
+		}
+		const elementTypeName = expressionDataType(
+			element,
+			context.resolveNameType,
+			context.ast,
+			context.floatContext,
+			context.resolveCallType,
+			context.wordSize,
+			makeThisFieldResolver(context),
+			context.narrowingRegions,
+			makeThisMethodResolver(context),
+			context.objectTypes,
+		);
+		return isFlashStringType(getNonNullableType(elementTypeName));
+	});
+};
+
 // Renders `target <op> value` using the declared type of the target. A plain
 // `=` on a narrowed nullable must assign through the declared `nullable<T>`
 // name (the RHS is wrapped by renderNullableAssignmentValue); only compound
@@ -166,10 +218,11 @@ export const renderAssignmentExpression = (node, context, lines) => {
 					context.objectTypes,
 				)
 			: null;
+	const indexElementType = resolveIndexTargetType(node.left, context);
 	const targetName = leftIsIdentifier ? node.left?.name : null;
 	const targetType = targetName
 		? (context.resolveNameType(targetName) ?? null)
-		: (thisFieldType ?? memberFieldType);
+		: (thisFieldType ?? memberFieldType ?? indexElementType);
 	context.floatContext = isFloatType(targetType) ? targetType : null;
 	const isLiteral = node.right?.type === AST_NODE.literal;
 	const rhsType = expressionDataType(
@@ -193,12 +246,15 @@ export const renderAssignmentExpression = (node, context, lines) => {
 		: node.operator === "="
 			? renderAssignmentTarget(node.left, context, lines)
 			: renderExpression(node.left, context, lines);
-	const renderedValue = renderObjectLiteralForType(
-		node.right,
-		targetType,
-		context,
-		lines,
-	);
+	const renderedArray =
+		node.right?.type === AST_NODE.arrayLiteral &&
+		parseArrayType(targetType) &&
+		arrayLiteralNeedsTypedRender(node.right, targetType, context)
+			? renderArrayFieldValue(node.right, targetType, context, lines)
+			: null;
+	const renderedValue =
+		renderedArray ??
+		renderObjectLiteralForType(node.right, targetType, context, lines);
 	const rendered =
 		renderedValue ?? renderGroupedExpression(node.right, context, lines);
 	const handleTargetType = resolveObjectAssignmentHandleTarget(

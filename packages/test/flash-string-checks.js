@@ -170,10 +170,24 @@ const COPY_FLASH_STRING_SOURCE = [
 
 const ENTRY_SOURCE = [
 	"import { Pin, PinMode, setMode, setAnalog } from '@embedito95/gpio'",
+	"type Box = {",
+	"    names: string[]",
+	"    groups: string[][]",
+	"}",
 	'const text = "abc"',
+	'const box: Box = { names: [text, "x"], groups: [[text]] }',
+	"const matrix: string[][] = [[text]]",
+	"const takesGroups = (groups: string[][]) => {",
+	"    groups[0].push('!')",
+	"}",
+	"const makeGroups = (): string[][] => {",
+	"    return [[text]]",
+	"}",
 	'const mutable: string = "hello"',
 	"const sliced = mutable.getSlice(0, 2)",
 	"const copyText = text",
+	'const words: string[] = [text, "x"]',
+	"const pushedWords: string[] = []",
 	"const takesString = (value: string) => {",
 	"    value.push('!')",
 	"}",
@@ -192,6 +206,15 @@ const ENTRY_SOURCE = [
 	"    let assigned: string = text",
 	"    assigned = text",
 	"    assigned.push('?')",
+	"    words[0] = text",
+	"    pushedWords.push(text)",
+	"    box.names.push(text)",
+	"    matrix[0] = [text]",
+	"    matrix.push([text])",
+	"    box.groups.push([text])",
+	"    takesGroups([[text]])",
+	"    const returnedGroups = makeGroups()",
+	"    returnedGroups[0].push('?')",
 	"    setAnalog(Pin.3, text[0] as u8)",
 	"}",
 	"const main = () => {",
@@ -475,6 +498,74 @@ const checkCodegen = async (temporaryDirectory) => {
 		expectEqual(
 			"Assigning a FlashString to a string materializes a String",
 			generatedSource.includes("assigned = core_string::String(text);"),
+			true,
+		),
+		expectEqual(
+			"Array literals materialize FlashString elements into Strings",
+			generatedSource.includes(
+				'core_array::Array<core_string::String> words = { core_string::String(text), "x" };',
+			),
+			true,
+		),
+		expectEqual(
+			"Array methods materialize FlashString arguments into Strings",
+			generatedSource.includes("pushedWords.push(core_string::String(text));"),
+			true,
+		),
+		expectEqual(
+			"Array element assignments materialize FlashString values into Strings",
+			generatedSource.includes("words[0] = core_string::String(text);"),
+			true,
+		),
+		expectEqual(
+			"Object field array literals materialize FlashString elements",
+			generatedSource.includes(
+				'core_array::Array<core_string::String>(core_string::String(text), F("x"))',
+			),
+			true,
+		),
+		expectEqual(
+			"Array method calls on object fields materialize FlashString arguments",
+			generatedSource.includes("box.names.push(core_string::String(text));"),
+			true,
+		),
+		expectEqual(
+			"Nested array literals in object fields materialize FlashString leaves",
+			generatedSource.includes(
+				"core_array::Array<core_array::Array<core_string::String>> groups;",
+			) &&
+				generatedSource.includes(
+					"core_array::Array<core_array::Array<core_string::String>>(core_array::Array<core_string::String>(core_string::String(text)))",
+				),
+			true,
+		),
+		expectEqual(
+			"Nested array literals passed to array methods materialize FlashString leaves",
+			generatedSource.includes("matrix.push({ core_string::String(text) });") &&
+				generatedSource.includes(
+					"box.groups.push({ core_string::String(text) });",
+				),
+			true,
+		),
+		expectEqual(
+			"Nested array literal arguments materialize FlashString leaves",
+			generatedSource.includes(
+				"takesGroups({ { core_string::String(text) } });",
+			),
+			true,
+		),
+		expectEqual(
+			"Nested array literal assignments materialize FlashString leaves",
+			generatedSource.includes(
+				"matrix[0] = core_array::Array<core_string::String>(core_string::String(text));",
+			),
+			true,
+		),
+		expectEqual(
+			"Returned nested array literals materialize FlashString leaves",
+			generatedSource.includes(
+				"return core_array::Array<core_array::Array<core_string::String>>(core_array::Array<core_string::String>(core_string::String(text)));",
+			),
 			true,
 		),
 	];

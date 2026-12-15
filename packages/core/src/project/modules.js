@@ -5,6 +5,7 @@ import { buildLibraryFunctionDefinitions } from "../checker/library-types.js";
 import { resolveDefinitionReturnType } from "../checker/overloads.js";
 import {
 	AST_NODE,
+	CONFIG_FILE,
 	E95_EXTENSION,
 	ERROR_CODE,
 	MAIN_FILE,
@@ -353,14 +354,35 @@ const makeLibrariesResolver = (entryPath, entryImports, byPath) => {
 	};
 };
 
+// A malformed config.json still marks the enclosing project root, so alias
+// diagnostics can explain the config error instead of reporting every alias as
+// unknown. The valid-config lookup above keeps normal projects on their
+// type-aware path.
+const findEnclosingConfigDirectory = (startDirectory) => {
+	let directory = startDirectory;
+	while (true) {
+		if (existsSync(join(directory, CONFIG_FILE))) {
+			return directory;
+		}
+		const parentDirectory = dirname(directory);
+		if (parentDirectory === directory) {
+			return null;
+		}
+		directory = parentDirectory;
+	}
+};
+
 export const loadLocalModules = (entryPath, options = {}) => {
 	const { extraDirectories = [], libraries = null } = options;
 	const graph = { byPath: new Map(), order: [] };
 	const entryDirectories = [dirname(entryPath), ...extraDirectories];
+	const fallbackStartDirectory = extraDirectories[0] ?? dirname(entryPath);
 	const projectRoot =
 		options.projectRoot ??
 		findEnclosingProjectRoot(dirname(entryPath)) ??
-		findEnclosingProjectRoot(extraDirectories[0] ?? dirname(entryPath));
+		findEnclosingProjectRoot(fallbackStartDirectory) ??
+		findEnclosingConfigDirectory(dirname(entryPath)) ??
+		findEnclosingConfigDirectory(fallbackStartDirectory);
 	const aliases = loadProjectAliases(projectRoot);
 	const entryImports = readEntryImports(entryPath);
 

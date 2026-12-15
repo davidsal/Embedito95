@@ -8,9 +8,25 @@ import {
 	QUOTE_SINGLE,
 	SPECIAL_LIBRARY_TYPES,
 } from "../constants.js";
+import { materializeFlashString } from "./cast.js";
 import { renderExpression } from "./expression.js";
 import { renderTypedObjectLiteral } from "./object-literal-render.js";
 import { expressionDataType } from "./type-resolve.js";
+
+const resolveElementExpressionType = (element, context) => {
+	return expressionDataType(
+		element,
+		context.resolveNameType,
+		context.ast,
+		null,
+		context.resolveCallType,
+		context.wordSize,
+		null,
+		null,
+		null,
+		context.objectTypes,
+	);
+};
 
 const renderArrayElement = (element, elementType, context, lines) => {
 	// A single-quoted literal is a `char`; it must keep its character form
@@ -45,7 +61,13 @@ const renderArrayElement = (element, elementType, context, lines) => {
 		);
 		return `${context.toCType(elementType)}(${context.objectStorageCType(elementType)}${typedLiteral})`;
 	}
-	return renderExpression(element, context, lines);
+	const rendered = renderExpression(element, context, lines);
+	return materializeFlashString(
+		rendered,
+		elementType,
+		resolveElementExpressionType(element, context),
+		context.toCType,
+	);
 };
 
 export const renderArrayDeclaration = (
@@ -77,21 +99,6 @@ export const renderArrayDeclaration = (
 		return;
 	}
 	lines.push(`core_array::Array<${elementType}> ${name};`);
-};
-
-const resolveElementExpressionType = (element, context) => {
-	return expressionDataType(
-		element,
-		context.resolveNameType,
-		context.ast,
-		null,
-		context.resolveCallType,
-		context.wordSize,
-		null,
-		null,
-		null,
-		context.objectTypes,
-	);
 };
 
 export const resolveArrayElementType = (

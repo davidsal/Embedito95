@@ -1,4 +1,6 @@
 import {
+	parseArrayType,
+	resolveArrayMethod,
 	resolveMethodCallReturnType,
 	resolveReceiverType,
 } from "../checker/index.js";
@@ -55,6 +57,18 @@ const resolveContextReceiverType = (node, context) => {
 			isObjectHandle: context.isObjectHandle,
 		},
 	);
+};
+
+const resolveMethodParamTypes = (methodName, receiverType, context) => {
+	const arrayType = receiverType ? parseArrayType(receiverType) : null;
+	if (arrayType) {
+		const method = resolveArrayMethod(methodName, arrayType.elementType);
+		return method ? method.params.map((param) => param.type) : null;
+	}
+	const method = receiverType
+		? context.objectTypes?.[receiverType]?.methods?.[methodName]
+		: null;
+	return method?.params ? method.params.map((param) => param.type) : null;
 };
 
 const renderFreeObjectMethodCall = (
@@ -221,7 +235,12 @@ export const renderCallExpression = (node, context, lines) => {
 				),
 		);
 		if (isObjectMethod) {
-			const args = renderMethodArguments(node, context, lines);
+			const args = renderMethodArguments(
+				node,
+				context,
+				lines,
+				resolveMethodParamTypes(methodName, receiverType, context),
+			);
 			// A shared closure's (or a plain handle type's) methods are free
 			// functions over the handle, so `obj.method(args)` becomes
 			// `method(obj, args)`; a library-shared closure additionally prefixes

@@ -29,24 +29,48 @@ const normalizeAliasName = (name) => {
 	return name;
 };
 
+const aliasConfigError = (detail) => {
+	return {
+		code: ERROR_CODE.invalidModuleAliasConfig,
+		params: { detail },
+	};
+};
+
 const readAliasesField = (projectRoot) => {
 	const configurationPath = join(projectRoot, CONFIG_FILE);
 	if (!existsSync(configurationPath)) {
-		return {};
+		return { aliases: {} };
 	}
+	let configuration;
 	try {
-		const configuration = JSON.parse(readFileSync(configurationPath, UTF8));
-		if (configuration.type !== PROJECT_TYPE) {
-			return {};
-		}
-		const aliases = configuration.aliases;
-		if (!aliases || typeof aliases !== "object" || Array.isArray(aliases)) {
-			return {};
-		}
-		return aliases;
+		configuration = JSON.parse(readFileSync(configurationPath, UTF8));
 	} catch {
-		return {};
+		return {
+			aliases: {},
+			error: aliasConfigError("config.json is not valid JSON"),
+		};
 	}
+	if (
+		!configuration ||
+		typeof configuration !== "object" ||
+		Array.isArray(configuration) ||
+		configuration.type !== PROJECT_TYPE
+	) {
+		return { aliases: {} };
+	}
+	const aliases = configuration.aliases;
+	if (aliases === undefined) {
+		return { aliases: {} };
+	}
+	if (!aliases || typeof aliases !== "object" || Array.isArray(aliases)) {
+		return {
+			aliases: {},
+			error: aliasConfigError(
+				"'aliases' must be an object mapping alias names to paths",
+			),
+		};
+	}
+	return { aliases };
 };
 
 export const loadProjectAliases = (projectRoot) => {
@@ -55,13 +79,15 @@ export const loadProjectAliases = (projectRoot) => {
 	}
 	const configured = readAliasesField(projectRoot);
 	const entries = new Map();
-	for (const [rawName, path] of Object.entries(configured)) {
+	for (const [rawName, path] of Object.entries(configured.aliases)) {
 		if (typeof rawName !== "string" || rawName.length === 0) {
 			continue;
 		}
+		// Aliases that normalize to the same name (e.g. `ui` and `@ui`) collide:
+		// the last entry in config.json wins, matching plain object key order.
 		entries.set(normalizeAliasName(rawName), path);
 	}
-	return { projectRoot, entries };
+	return { projectRoot, entries, error: configured.error ?? null };
 };
 
 export const isRelativeModuleSource = (source) => {
@@ -137,6 +163,9 @@ export const resolveAliasedModulePath = (source, aliases) => {
 	const { projectRoot, entries } = aliases;
 	if (!projectRoot) {
 		return aliasError(ERROR_CODE.unknownModuleAlias, source);
+	}
+	if (aliases.error) {
+		return { error: aliases.error };
 	}
 	const { aliasPath, remainder } = resolveAliasBase(source, entries);
 	if (typeof aliasPath !== "string" || aliasPath.length === 0) {
