@@ -7,7 +7,7 @@ import {
 	UNRESOLVED_TYPE,
 } from "../constants.js";
 import { resolveFloatType, resolveIntegerType } from "./type-resolution.js";
-import { INTEGER_TYPES } from "./types.js";
+import { INTEGER_TYPES, isStringType } from "./types.js";
 
 export const parseArrayType = (type) => {
 	if (!type) {
@@ -106,7 +106,7 @@ export const inferArrayElementType = (
 			}
 			continue;
 		}
-		if (typeof value === "string" || type === DATA_TYPE.string) {
+		if (typeof value === "string" || isStringType(type)) {
 			if (nonNumeric && nonNumeric !== DATA_TYPE.string) {
 				return null;
 			}

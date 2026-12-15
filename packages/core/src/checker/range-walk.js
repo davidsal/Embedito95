@@ -36,6 +36,7 @@ import {
 import {
 	getNonNullableType,
 	getRootName,
+	isFlashStringType,
 	isNullableType,
 	isNullLiteralNode,
 	isNumericType,
@@ -577,6 +578,17 @@ const handleCompoundAssignment = (state, node, targetType) => {
 	);
 };
 
+const resolveReadOnlyFlashTargetName = (state, left) => {
+	if (left?.type !== AST_NODE.indexExpression) {
+		return null;
+	}
+	const objectType = state.context.resolveCheckExpressionType(left.object);
+	if (!isFlashStringType(objectType)) {
+		return null;
+	}
+	return describeAssignmentTarget(left);
+};
+
 const handleAssignmentExpression = (state, node) => {
 	if (node.type !== AST_NODE.assignmentExpression) {
 		return;
@@ -587,6 +599,17 @@ const handleAssignmentExpression = (state, node) => {
 
 	checkMethodAssignment(state, node);
 	checkFunctionFieldAssignment(state, node);
+	const readOnlyFlashTarget = resolveReadOnlyFlashTargetName(state, left);
+	if (readOnlyFlashTarget) {
+		state.errors.push(
+			makeDiagnostic({
+				code: ERROR_CODE.readOnlyFlashString,
+				params: { name: readOnlyFlashTarget },
+				location: left.loc ?? node.loc,
+			}),
+		);
+		return;
+	}
 
 	if (isSimpleTarget && state.context.resolveVariableRange(rootName)?.isConst) {
 		state.errors.push(

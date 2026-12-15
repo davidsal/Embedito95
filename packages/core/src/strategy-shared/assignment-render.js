@@ -8,7 +8,11 @@ import {
 import { resolveObjectFieldType } from "../checker/object-shapes.js";
 import { AST_NODE } from "../constants.js";
 import { isFloatType } from "./c-types.js";
-import { isFloatToIntegerCast, storageCast } from "./cast.js";
+import {
+	isFloatToIntegerCast,
+	needsFlashStringMaterialization,
+	storageCast,
+} from "./cast.js";
 // The assignment renderer depends on the expression renderer (one-way): callers
 // reach this module through the `renderAssignmentExpression` hook injected into
 // the render context, so `expression.js` never imports this module and the ESM
@@ -213,9 +217,15 @@ export const renderAssignmentExpression = (node, context, lines) => {
 			? `${context.toCType(handleStorageType)}(${context.objectStorageCType(handleStorageType)}${rendered})`
 			: null;
 	const floatTruncation = isFloatToIntegerCast(rhsType, targetType);
+	const flashMaterialization = needsFlashStringMaterialization(
+		targetType,
+		rhsType,
+	);
 	const skipStorageCast =
 		Boolean(objectLiteralInit) ||
-		((isLiteral || Boolean(memberFieldType)) && !floatTruncation);
+		((isLiteral || Boolean(memberFieldType)) &&
+			!floatTruncation &&
+			!flashMaterialization);
 	const stored = skipStorageCast
 		? (objectLiteralInit ?? rendered)
 		: storageCast(

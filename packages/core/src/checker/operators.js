@@ -9,6 +9,7 @@ import {
 	COMPARISON_OPERATORS,
 	INTEGER_TYPES,
 	isNumericType,
+	isStringType,
 	NEGATIVE_CAPABLE_OPERATORS,
 	rangeFitsWithin,
 	SIGNED_INTEGER_TYPES,
@@ -51,6 +52,9 @@ export const normalizeOperandTypes = (
 ) => {
 	if (!leftType || !rightType) {
 		return null;
+	}
+	if (isStringType(leftType) && isStringType(rightType)) {
+		return DATA_TYPE.string;
 	}
 
 	if (FLOAT_TYPES.has(leftType) && FLOAT_TYPES.has(rightType)) {
@@ -103,6 +107,9 @@ export const isAssignableTo = (targetType, sourceType) => {
 	if (targetType === sourceType) {
 		return true;
 	}
+	if (isStringType(targetType) && isStringType(sourceType)) {
+		return true;
+	}
 	const targetArray = parseArrayType(targetType);
 	const sourceArray = parseArrayType(sourceType);
 	if (targetArray || sourceArray) {
@@ -142,6 +149,9 @@ export const isValueAssignable = (value, type) => {
 
 export const containsType = (container, type) => {
 	if (container === type) {
+		return true;
+	}
+	if (isStringType(container) && isStringType(type)) {
 		return true;
 	}
 	if (container === DATA_TYPE.f64) {

@@ -408,6 +408,7 @@ const hoverAt = async (position) => {
 const STRING_SOURCE = [
 	'const text: string = "Hello"',
 	"text.getCharacter(0)",
+	"text.charAt(0)",
 	"text.getSlice(0, 2)",
 	'text.findTextFrom("l", 0)',
 	'text.findLastTextFrom("l", 4)',
@@ -463,7 +464,7 @@ const STRING_NESTED_COMPLETION_SOURCE = [
 ].join("\n");
 
 const STRING_COMPLETION_LABELS =
-	"length,push,pop,getCharacter,getSlice,findTextFrom,findLastTextFrom,hasPrefix,hasSuffix,matchesText,matchesTextIgnoringCase,setCharacter,appendText,replaceText,removeRange,trimWhitespace,toUpperCase,toLowerCase,parseInteger,parseFloat32,parseFloat64,toByteArray,toCharacterArray,reserveCapacity";
+	"length,push,pop,getCharacter,charAt,getSlice,findTextFrom,findLastTextFrom,hasPrefix,hasSuffix,matchesText,matchesTextIgnoringCase,setCharacter,appendText,replaceText,removeRange,trimWhitespace,toUpperCase,toLowerCase,parseInteger,parseFloat32,parseFloat64,toByteArray,toCharacterArray,reserveCapacity";
 
 const ARRAY_COMPLETION_LABELS =
 	"length,capacity,pop,push,reserve,shrink,truncate";
@@ -548,6 +549,11 @@ const STRING_METHOD_HOVER_CASES = [
 		description: "getCharacter returns char from a u16 index",
 		marker: "text.getCharacter(",
 		expected: "```e95\ngetCharacter: (index: u16) => char\n```",
+	},
+	{
+		description: "charAt returns char from a u16 index",
+		marker: "text.charAt(",
+		expected: "```e95\ncharAt: (index: u16) => char\n```",
 	},
 	{
 		description: "getSlice returns string from two u16 bounds",
@@ -1051,6 +1057,12 @@ const checkStringMethodArgumentTypeDiagnostics = () => {
 	);
 };
 
+const STRING_CHAR_AT_DIAGNOSTIC_SOURCE = [
+	'const text = "Embedito95 "',
+	"export const missing = text.charAt()",
+	'export const wrongType = text.charAt("one")',
+].join("\n");
+
 const checkStringMethodNestedNoFalsePositives = () => {
 	const diagnostics = parseDiagnostics(
 		[
@@ -1062,6 +1074,9 @@ const checkStringMethodNestedNoFalsePositives = () => {
 			"        if (text.getCharacter(0) == 'H') {",
 			'            return text.findLastTextFrom("l", 4) == 3',
 			"        }",
+			"        if (text.charAt(0) == 'H') {",
+			"            return text[0] == 'H'",
+			"        }",
 			"    }",
 			"    return false",
 			"}",
@@ -1072,6 +1087,15 @@ const checkStringMethodNestedNoFalsePositives = () => {
 		"LSP reports no diagnostics for valid string calls inside nested if blocks",
 		diagnostics.join("\n"),
 		"",
+	);
+};
+
+const checkStringCharAtIndexDiagnostics = () => {
+	const diagnostics = parseDiagnostics(STRING_CHAR_AT_DIAGNOSTIC_SOURCE);
+	return expectEqual(
+		"LSP reports charAt arity and index type errors",
+		diagnostics.join("\n"),
+		"2:24 error.wrongArgumentCount 'text.charAt' expects 1 argument(s) but got 0\n3:38 error.argumentTypeMismatch Argument 'index' expects type 'u16' but 'one' is 'string'",
 	);
 };
 
@@ -2572,6 +2596,7 @@ export const runLspHoverChecks = async () => {
 		await checkLibraryFieldCompletions(),
 		checkStringMethodNestedDiagnostics(),
 		checkStringMethodArgumentTypeDiagnostics(),
+		checkStringCharAtIndexDiagnostics(),
 		checkStringMethodNestedNoFalsePositives(),
 		...(await checkContextualCastHoverAndDiagnostics()),
 		...(await checkFloatArgumentTruncationHover()),

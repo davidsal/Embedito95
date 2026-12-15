@@ -1,10 +1,10 @@
 import {
 	AST_NODE,
-	DATA_TYPE,
 	decodeObjectShape,
 	inferArrayElementType,
 	isAsyncTaskType,
 	isObjectShapeType,
+	isStringType,
 	parseArrayType,
 	resolveArrayMethod,
 	resolveLiteralDataType,
@@ -39,8 +39,8 @@ const resolveArrayMemberSignature = (key, typeName) => {
 	return `${key}: (${parameters}) => ${method.returnType}`;
 };
 
-const resolveStringMemberSignature = (key) => {
-	const method = resolveStringMethod(key);
+const resolveStringMemberSignature = (key, typeName) => {
+	const method = resolveStringMethod(key, typeName);
 
 	if (!method) {
 		return null;
@@ -77,8 +77,8 @@ export const resolveObjectMemberFromType = (
 	typeName,
 	objectTypes,
 ) => {
-	if (typeName === DATA_TYPE.string) {
-		const stringMember = resolveStringMemberSignature(property.key);
+	if (isStringType(typeName)) {
+		const stringMember = resolveStringMemberSignature(property.key, typeName);
 
 		if (stringMember) {
 			return stringMember;

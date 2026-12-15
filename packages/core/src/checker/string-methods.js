@@ -1,4 +1,4 @@
-import { DATA_TYPE } from "../constants.js";
+import { DATA_TYPE, FLASH_STRING_TYPE } from "../constants.js";
 
 // Array return types of the conversion surface. `Array<T>` methods resolve
 // through the shared array table once a caller chains on these values.
@@ -20,6 +20,12 @@ export const STRING_METHODS = {
 	},
 	pop: { returnType: DATA_TYPE.void, params: [] },
 	getCharacter: {
+		returnType: DATA_TYPE.char,
+		params: [{ name: "index", type: DATA_TYPE.u16 }],
+	},
+	// Alias of getCharacter for the read-only byte surface: both `String` and
+	// `FlashString` expose it, so a flash literal can be read without copying.
+	charAt: {
 		returnType: DATA_TYPE.char,
 		params: [{ name: "index", type: DATA_TYPE.u16 }],
 	},
@@ -109,8 +115,40 @@ export const STRING_METHODS = {
 	},
 };
 
-export const resolveStringMethod = (methodName) => {
-	const method = STRING_METHODS[methodName];
+// The read-only surface exposed by a module-level `const text = "..."` flash
+// literal (`core_string::FlashString`). Only the accessors implemented by
+// FlashString are available: every mutator and every method that would need a
+// RAM-backed String is rejected by the checker and hidden from the LSP.
+export const FLASH_STRING_METHODS = {
+	length: STRING_METHODS.length,
+	getCharacter: STRING_METHODS.getCharacter,
+	charAt: STRING_METHODS.charAt,
+};
+
+// Methods that write to the receiver's storage (including capacity). Calling
+// one on a FlashString gets the dedicated read-only diagnostic instead of a
+// generic "not a method" one; read-only String methods that FlashString does
+// not implement stay undefined-method errors.
+export const STRING_MUTATOR_METHODS = new Set([
+	"push",
+	"pop",
+	"setCharacter",
+	"appendText",
+	"replaceText",
+	"removeRange",
+	"trimWhitespace",
+	"toUpperCase",
+	"toLowerCase",
+	"reserveCapacity",
+]);
+
+export const resolveStringMethod = (
+	methodName,
+	receiverType = DATA_TYPE.string,
+) => {
+	const methods =
+		receiverType === FLASH_STRING_TYPE ? FLASH_STRING_METHODS : STRING_METHODS;
+	const method = methods[methodName];
 	if (!method) {
 		return null;
 	}

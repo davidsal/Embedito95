@@ -42,6 +42,7 @@ import {
 	DOC_GENERATOR_UNIT_CHECKS_GROUP,
 	ENTRY_POINT_UNIT_CHECKS_GROUP,
 	EVENT_LOOP_UNIT_CHECKS_GROUP,
+	FLASH_STRING_UNIT_CHECKS_GROUP,
 	FORMATTER_COPIES_DIRECTORY_NAME,
 	FORMATTER_DIRECTORY_NAME,
 	FUNCTION_TYPE_PARSER_UNIT_CHECKS_GROUP,
@@ -61,6 +62,7 @@ import {
 	LSP_HOVER_UNIT_CHECKS_GROUP,
 	MEMBER_ACCESS_UNIT_CHECKS_GROUP,
 	METHOD_ARGUMENT_UNIT_CHECKS_GROUP,
+	MODULE_PATH_ALIAS_UNIT_CHECKS_GROUP,
 	MONITOR_STATE_UNIT_CHECKS_GROUP,
 	NATURAL_INFERENCE_UNIT_CHECKS_GROUP,
 	NUMERIC_CONVERSION_UNIT_CHECKS_GROUP,
@@ -104,6 +106,7 @@ import { runCyclesFlagChecks } from "./cycles-flag-checks.js";
 import { runDocGeneratorChecks } from "./doc-generator-checks.js";
 import { runEntryPointChecks } from "./entry-point-checks.js";
 import { runEventLoopChecks } from "./event-loop-checks.js";
+import { runFlashStringChecks } from "./flash-string-checks.js";
 import { runFunctionTypeParserChecks } from "./function-type-parser-checks.js";
 import { runHostCoreSourcesChecks } from "./host-core-sources-checks.js";
 import { runRegistryIntTypeParityChecks } from "./int-type-parity-checks.js";
@@ -131,6 +134,7 @@ import { runLspWireChecks } from "./lsp-wire-checks.js";
 import { runLspWireSlaveChecks } from "./lsp-wire-slave-checks.js";
 import { runMemberAccessChecks } from "./member-access-checks.js";
 import { runMethodArgumentChecks } from "./method-argument-checks.js";
+import { runModulePathAliasChecks } from "./module-path-alias-checks.js";
 import { runNarrowingMemberChecks } from "./narrowing-member-checks.js";
 import { runNaturalInferenceChecks } from "./natural-inference-checks.js";
 import { runNumericConversionChecks } from "./numeric-conversion-checks.js";
@@ -615,6 +619,14 @@ export const run = async () => {
 	const lspWireSlaveResults = await runLspWireSlaveChecks();
 	reportUnitChecks(LSP_HOVER_UNIT_CHECKS_GROUP, lspWireSlaveResults);
 	collectMismatches(lspWireSlaveResults, mismatches);
+
+	const flashStringResults = await runFlashStringChecks();
+	reportUnitChecks(FLASH_STRING_UNIT_CHECKS_GROUP, flashStringResults);
+	collectMismatches(flashStringResults, mismatches);
+
+	const modulePathAliasResults = await runModulePathAliasChecks();
+	reportUnitChecks(MODULE_PATH_ALIAS_UNIT_CHECKS_GROUP, modulePathAliasResults);
+	collectMismatches(modulePathAliasResults, mismatches);
 
 	const localModuleAliasResults = await runLocalModuleAliasChecks();
 	reportUnitChecks(

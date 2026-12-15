@@ -44,6 +44,54 @@ const buildReport = () => {
 			].join("\n"),
 		},
 		{
+			label: "indexed string access and charAt infer char without copying",
+			probes: ["lengthValue", "indexedValue", "charAtValue", "chainedValue"],
+			expressionProbes: [
+				{
+					source: "text[0]",
+					nodeType: AST_NODE.indexExpression,
+				},
+				{
+					source: "text.charAt(2)",
+					nodeType: AST_NODE.callExpression,
+				},
+			],
+			body: [
+				'const text = "Embedito95 "',
+				"export const lengthValue = text.length()",
+				"export const indexedValue = text[0]",
+				"export const charAtValue = text.charAt(2)",
+				"export const chainedValue = text.getSlice(0, 2).charAt(1)",
+			].join("\n"),
+		},
+		{
+			label: "charAt rejects wrong arity and non-numeric index",
+			probes: ["missing", "wrongType"],
+			body: [
+				'const text = "Embedito95 "',
+				"export const missing = text.charAt()",
+				'export const wrongType = text.charAt("one")',
+			].join("\n"),
+		},
+		{
+			label:
+				"indexed access and charAt inside nested if blocks produce no diagnostics",
+			probes: ["nested"],
+			body: [
+				"const inspect = (text: string, flag: boolean): char => {",
+				"    if (flag) {",
+				"        if (text.length() > 0) {",
+				"            if (text[0] == 'E') {",
+				"                return text.charAt(1)",
+				"            }",
+				"        }",
+				"    }",
+				"    return 'a'",
+				"}",
+				'export const nested = inspect("Embedito95 ", true)',
+			].join("\n"),
+		},
+		{
 			label: "string method calls chain through their return type",
 			probes: ["chained", "character"],
 			expressionProbes: [
@@ -194,10 +242,11 @@ const buildReport = () => {
 	];
 
 	const header = [
-		"// Read-only string API (index access, slicing, search, prefix/suffix and",
-		"// equality). Types come from the shared STRING_METHODS table; diagnostics",
-		"// come from the same check() the language server runs, including nested",
-		"// blocks so arity/type reporting is verified where it is easy to miss.",
+		"// Read-only string API (length, index access, charAt, slicing, search,",
+		"// prefix/suffix and equality). Types come from the shared STRING_METHODS",
+		"// table; diagnostics come from the same check() the language server runs,",
+		"// including nested blocks so arity/type reporting is verified where it is",
+		"// easy to miss.",
 		"",
 	];
 

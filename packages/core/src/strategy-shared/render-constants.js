@@ -76,6 +76,7 @@ const renderConstantDeclarations = (
 		const declaration = renderLiteralConstantDeclaration(
 			constant,
 			wordCType,
+			flashStrings,
 			userTypeNames,
 			importNamespaces,
 			objectTypeNames,

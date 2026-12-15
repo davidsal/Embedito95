@@ -1,10 +1,12 @@
 import {
 	ARRAY_METHODS,
 	AST_NODE,
-	DATA_TYPE,
 	decodeObjectShape,
+	FLASH_STRING_METHODS,
 	isAsyncTaskType,
+	isFlashStringType,
 	isObjectShapeType,
+	isStringType,
 	parseArrayType,
 	resolveArrayMethod,
 	resolveReceiverType,
@@ -226,11 +228,14 @@ const buildTypeMethodCompletionItems = (typeMethods, prefix) => {
 };
 
 const buildStringMethodCompletionItems = (objectTypeName, prefix) => {
-	if (objectTypeName !== DATA_TYPE.string) {
+	if (!isStringType(objectTypeName)) {
 		return null;
 	}
 
-	const items = buildTypeMethodCompletionItems(STRING_METHODS, prefix);
+	const methods = isFlashStringType(objectTypeName)
+		? FLASH_STRING_METHODS
+		: STRING_METHODS;
+	const items = buildTypeMethodCompletionItems(methods, prefix);
 
 	return items.length > 0 ? items : null;
 };

@@ -5,7 +5,15 @@ import {
 	resolveIntegerType,
 } from "../checker/index.js";
 import { expandWidthFamilySignature } from "../checker/library-types.js";
-import { AST_NODE, DATA_TYPE, QUOTE_SINGLE, UNKNOWN } from "../constants.js";
+import {
+	AST_NODE,
+	CONST_KIND,
+	DATA_TYPE,
+	FLASH_STRING_TYPE,
+	QUOTE_DOUBLE,
+	QUOTE_SINGLE,
+	UNKNOWN,
+} from "../constants.js";
 import { tokenize } from "../lexer/index.js";
 import { parse } from "../parser/index.js";
 
@@ -255,15 +263,32 @@ const processVariableDeclaration = (
 			init?.type === AST_NODE.identifier && importedTypeResolver
 				? importedTypeResolver(init.name)
 				: null;
+		const localValueType =
+			init?.type === AST_NODE.identifier ? (types[init.name] ?? null) : null;
 
-		types[name] =
+		const resolvedType =
 			declaration.id.typeAnnotation?.type ??
 			localEnumType ??
 			importedEnumType ??
 			importedType ??
+			localValueType ??
 			initializerTypeResolver?.(init) ??
 			inferType(init) ??
 			UNKNOWN;
+		const flashStringLiteral =
+			statement.kind === CONST_KIND &&
+			!declaration.id.typeAnnotation &&
+			init?.type === AST_NODE.literal &&
+			typeof init.value === "string" &&
+			init.quote === QUOTE_DOUBLE;
+		// Only a literal constant without an annotation is flash-backed. A copy
+		// from another FlashString (`export const copy = text`) or an imported
+		// identifier is a mutable String, matching the checker's rule.
+		types[name] = flashStringLiteral
+			? FLASH_STRING_TYPE
+			: resolvedType === FLASH_STRING_TYPE
+				? DATA_TYPE.string
+				: resolvedType;
 	}
 };
 

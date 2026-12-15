@@ -34,6 +34,7 @@ import {
 	isNullableType,
 	isNullLiteralNode,
 	isNumericType,
+	isStringType,
 	TYPE_RANGES,
 	unwrapParentheses,
 	unwrapParenthesesAndCasts,
@@ -361,7 +362,12 @@ export const buildCheckContext = ({
 				);
 				return;
 			}
-			if (targetIsChar && rhsIsChar && nonNullTarget !== nonNullRhs) {
+			if (
+				targetIsChar &&
+				rhsIsChar &&
+				nonNullTarget !== nonNullRhs &&
+				!(isStringType(nonNullTarget) && isStringType(nonNullRhs))
+			) {
 				errors.push(
 					makeDiagnostic({
 						code: ERROR_CODE.assignmentTypeMismatch,

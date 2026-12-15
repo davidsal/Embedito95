@@ -2,6 +2,7 @@ import {
 	decodeFunctionType,
 	decodeObjectShape,
 	getNonNullableType,
+	isFlashStringType,
 	isNullableType,
 	isNullLiteralNode,
 	isObjectShapeType,
@@ -164,12 +165,6 @@ export const renderVariableDeclaration = (node, context, lines) => {
 	const kindPrefix = node.kind === CONST_KIND && !isHandleType ? "const " : "";
 	const floatContext = isFloatType(variableType) ? variableType : null;
 	context.floatContext = floatContext;
-	const foldedValue =
-		declaration?.init &&
-		declaration.init.type !== AST_NODE.literal &&
-		declaration.init.type !== AST_NODE.functionExpression
-			? evaluateConstant(context.ast, declaration.init, floatContext)
-			: null;
 	const rhsType = declaration?.init
 		? expressionDataType(
 				declaration.init,
@@ -184,6 +179,15 @@ export const renderVariableDeclaration = (node, context, lines) => {
 				context.objectTypes,
 			)
 		: null;
+	// A FlashString initializer is materialized by storageCast; folding it to a
+	// string literal here would hide that conversion from the generated C++.
+	const foldedValue =
+		declaration?.init &&
+		declaration.init.type !== AST_NODE.literal &&
+		declaration.init.type !== AST_NODE.functionExpression &&
+		!isFlashStringType(getNonNullableType(rhsType))
+			? evaluateConstant(context.ast, declaration.init, floatContext)
+			: null;
 	const nullInit =
 		isNullLiteralNode(declaration?.init) && isNullableType(variableType)
 			? renderOptionalNull(

@@ -1,0 +1,50 @@
+import { Pin, PinMode, setMode, setAnalog } from '@embedito95/gpio'
+import { sleep } from '@embedito95/async'
+
+const TEXT_PIN = Pin.B9
+const TICK_INTERVAL = 10
+const text = "Embedito95 "
+
+const readFromIndex = (index: u16): u8 => {
+    return text[index] as u8
+}
+
+const readFromCharAt = (index: u16): u8 => {
+    return text.charAt(index) as u8
+}
+
+const readFromGetCharacter = (index: u16): u8 => {
+    return text.getCharacter(index) as u8
+}
+
+const animateText = async () => {
+    let offset = 0
+
+    while (true) {
+        const textLength = text.length()
+        const fromIndex = readFromIndex(offset)
+        const fromCharAt = readFromCharAt(offset)
+        const fromGetCharacter = readFromGetCharacter(offset)
+        const output: u8 = fromIndex == fromCharAt && fromIndex == fromGetCharacter ? fromIndex : 0
+
+        setAnalog(TEXT_PIN, output)
+        offset = offset + 1
+
+        if (offset >= textLength) {
+            offset = 0
+        }
+
+        await sleep(TICK_INTERVAL)
+    }
+}
+
+const setup = () => {
+    setMode(TEXT_PIN, PinMode.OUTPUT)
+}
+
+const main = () => {
+    setup()
+    animateText()
+}
+
+main()

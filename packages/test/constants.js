@@ -278,6 +278,11 @@ export const TEMPLATE_CODEGEN_GUARD_UNIT_CHECKS_GROUP =
 export const TEMPLATE_CODEGEN_GUARD_TEMP_DIRECTORY_PREFIX =
 	"embedito95-template-codegen-guard-";
 export const CALL_TARGET_TEMP_DIRECTORY_PREFIX = "embedito95-call-target-";
+export const FLASH_STRING_UNIT_CHECKS_GROUP = "flash-string";
+export const FLASH_STRING_TEMP_DIRECTORY_PREFIX = "embedito95-flash-string-";
+export const MODULE_PATH_ALIAS_UNIT_CHECKS_GROUP = "module-path-alias";
+export const MODULE_PATH_ALIAS_TEMP_DIRECTORY_PREFIX =
+	"embedito95-module-path-alias-";
 export const LOCAL_MODULE_ALIAS_UNIT_CHECKS_GROUP = "local-module-alias";
 export const LOCAL_MODULE_ALIAS_TEMP_DIRECTORY_PREFIX =
 	"embedito95-local-module-alias-";

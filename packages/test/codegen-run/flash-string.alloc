@@ -1,0 +1,8 @@
+# Per-tick allocation contract: `text` is a module const lowered to
+# core_string::FlashString, so the loop walks the flash literal with length(),
+# operator[], charAt() and getCharacter() without materialising a heap String.
+# After the warmup window, every tick (one emitted analog event) must perform
+# no malloc/realloc/free calls.
+perTick 0
+warmup 5
+ticks 100

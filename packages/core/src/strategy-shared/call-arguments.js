@@ -1,7 +1,9 @@
 import {
 	getNonNullableType,
+	isFlashStringType,
 	isNullableType,
 	isNumericType,
+	isStringType,
 	rangeFitsWithin,
 	resolveOverloadSignature,
 	TYPE_RANGES,
@@ -204,6 +206,29 @@ const needsArgumentCast = (
 	return !rangeFitsWithin(TYPE_RANGES[argumentType], TYPE_RANGES[paramType]);
 };
 
+const materializeFlashStringArgument = (
+	rendered,
+	argumentType,
+	paramType,
+	context,
+) => {
+	if (
+		!isFlashStringType(getNonNullableType(argumentType)) ||
+		!isStringType(getNonNullableType(paramType))
+	) {
+		return null;
+	}
+	const materialized = `${context.toCType(DATA_TYPE.string)}(${rendered})`;
+	if (isNullableType(paramType)) {
+		return renderOptionalWrap(
+			resolveOptionalEntry(paramType, context),
+			materialized,
+			context.float64Software,
+		);
+	}
+	return materialized;
+};
+
 const castArgument = (
 	rendered,
 	argument,
@@ -213,6 +238,15 @@ const castArgument = (
 	context,
 ) => {
 	const argumentType = resolveArgumentType(argument, context);
+	const materialized = materializeFlashStringArgument(
+		rendered,
+		argumentType,
+		paramType,
+		context,
+	);
+	if (materialized !== null) {
+		return materialized;
+	}
 	// A float flowing into an integer parameter is a truncation the generated
 	// C++ makes visible on every call, library or local, independently of the
 	// signature-driven casts.

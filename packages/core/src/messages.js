@@ -25,6 +25,10 @@ const DIAG_MESSAGES = {
 	[ERROR_CODE.emptyImport]: "Import specifiers cannot be empty",
 	[ERROR_CODE.emptyImportSource]: "Import source cannot be empty",
 	[ERROR_CODE.unknownLibrary]: "Unknown library '{name}'",
+	[ERROR_CODE.unknownModuleAlias]: "Cannot resolve module alias '{name}'",
+	[ERROR_CODE.moduleAliasOutsideProject]:
+		"Module alias '{name}' escapes the project root",
+	[ERROR_CODE.invalidModuleAlias]: "Invalid module alias '{name}'",
 	[ERROR_CODE.unknownImport]: "'{name}' is not exported by the library",
 	[ERROR_CODE.libraryLoadFailed]: "Failed to load library '{name}'",
 	[ERROR_CODE.duplicateImport]: "Duplicate import '{name}'",
@@ -146,6 +150,8 @@ const DIAG_MESSAGES = {
 		"Cannot reassign '{name}': it is declared with 'const'.",
 	[ERROR_CODE.methodAssignment]:
 		"Cannot assign to '{name}': it is a method, and methods are not values that can be reassigned.",
+	[ERROR_CODE.readOnlyFlashString]:
+		"Cannot modify '{name}': a FlashString is read-only. Copy it into a string first.",
 	[ERROR_CODE.functionFieldSignatureMismatch]:
 		"Function field '{name}' does not match the expected signature '{expected}' (found '{actual}'): {detail}.",
 	[ERROR_CODE.incompatibleReturnTypes]:

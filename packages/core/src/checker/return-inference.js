@@ -10,7 +10,12 @@ import {
 	resolveLiteralDataType,
 	resolveNegationType,
 } from "./type-resolution.js";
-import { getNonNullableType, isNumericType, NULL_TYPE } from "./types.js";
+import {
+	getNonNullableType,
+	isNumericType,
+	isStringType,
+	NULL_TYPE,
+} from "./types.js";
 
 const mergeReturnTypes = (types) => {
 	const unique = [...new Set(types.filter(Boolean))];
@@ -42,8 +47,15 @@ const mergeReturnTypes = (types) => {
 			: { conflict: true };
 	}
 
-	let result = unique[0];
-	for (const type of unique) {
+	const normalized = unique.map((type) => {
+		return isStringType(type) ? DATA_TYPE.string : type;
+	});
+	if (new Set(normalized).size <= 1) {
+		return { type: normalized[0] ?? null };
+	}
+
+	let result = normalized[0];
+	for (const type of normalized) {
 		if (containsType(result, type)) {
 			continue;
 		}

@@ -7,6 +7,7 @@ import {
 import { AST_NODE, DATA_TYPE } from "../constants.js";
 import { renderAssignmentExpression } from "./assignment-render.js";
 import { isFloatType } from "./c-types.js";
+import { materializeFlashString } from "./cast.js";
 import { renderCondition } from "./condition-render.js";
 import {
 	renderExpressionStatement,
@@ -181,8 +182,14 @@ const renderReturnStatementBody = (node, context, lines) => {
 		const renderedValue =
 			renderObjectHandleLiteral(argument, nonNullType, context, lines) ??
 			rendered;
+		const materializedValue = materializeFlashString(
+			renderedValue,
+			nonNullType,
+			argumentType,
+			context.toCType,
+		);
 		lines.push(
-			`return ${renderOptionalWrap(entry, renderedValue, context.float64Software)};`,
+			`return ${renderOptionalWrap(entry, materializedValue, context.float64Software)};`,
 		);
 		return;
 	}
@@ -198,7 +205,25 @@ const renderReturnStatementBody = (node, context, lines) => {
 		);
 		return;
 	}
-	lines.push(`return ${rendered};`);
+	const argumentType = expressionDataType(
+		argument,
+		context.resolveNameType,
+		context.ast,
+		undefined,
+		context.resolveCallType,
+		context.wordSize,
+		makeThisFieldResolver(context),
+		context.narrowingRegions,
+		makeThisMethodResolver(context),
+		context.objectTypes,
+	);
+	const materialized = materializeFlashString(
+		rendered,
+		returnType,
+		argumentType,
+		context.toCType,
+	);
+	lines.push(`return ${materialized};`);
 };
 
 const renderStatementList = (statements, context, lines) => {

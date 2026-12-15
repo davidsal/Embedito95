@@ -8,9 +8,17 @@ import { checkCallbackSignatureArgument } from "./callback-argument-checks.js";
 import { getDeclaration } from "./declaration-accessors.js";
 import { resolveReceiverType } from "./expressions.js";
 import { endsWithReturn } from "./statement-flow.js";
-import { resolveStringMethod } from "./string-methods.js";
+import {
+	resolveStringMethod,
+	STRING_MUTATOR_METHODS,
+} from "./string-methods.js";
 import { typeIsKnown } from "./type-resolution.js";
-import { NULL_TYPE, unwrapParentheses } from "./types.js";
+import {
+	isFlashStringType,
+	isStringType,
+	NULL_TYPE,
+	unwrapParentheses,
+} from "./types.js";
 import { walk } from "./walk.js";
 
 const isPostInstallPlaceholderType = (name) => {
@@ -260,15 +268,31 @@ const validateArrayLikeMethod = (
 	);
 };
 
-const validateStringMethod = (state, methodName, node) => {
+const validateStringMethod = (state, methodName, node, receiverType) => {
 	const receiverLabel = describeReceiver(node.callee.object);
-	const method = resolveStringMethod(methodName);
+	const method = resolveStringMethod(methodName, receiverType);
 	if (!method) {
+		// A FlashString only exposes its read-only accessors. A method that is a
+		// mutator (or otherwise unsupported on flash) gets a dedicated read-only
+		// diagnostic; an unknown name still falls back to the generic one.
+		if (
+			isFlashStringType(receiverType) &&
+			STRING_MUTATOR_METHODS.has(methodName)
+		) {
+			state.errors.push(
+				makeDiagnostic({
+					code: ERROR_CODE.readOnlyFlashString,
+					params: { name: `${receiverLabel}.${methodName}` },
+					location: node.callee.property?.loc ?? node.callee.loc ?? node.loc,
+				}),
+			);
+			return;
+		}
 		pushUndefinedMethod(
 			state,
 			receiverLabel,
 			methodName,
-			DATA_TYPE.string,
+			receiverType ?? DATA_TYPE.string,
 			node,
 		);
 		return;
@@ -288,8 +312,8 @@ const validateNonObjectReceiver = (state, objectType, methodName, node) => {
 		);
 		return;
 	}
-	if (objectType === DATA_TYPE.string) {
-		validateStringMethod(state, methodName, node);
+	if (isStringType(objectType)) {
+		validateStringMethod(state, methodName, node, objectType);
 		return;
 	}
 	if (

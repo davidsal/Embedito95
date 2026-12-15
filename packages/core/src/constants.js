@@ -19,6 +19,12 @@ export const DATA_TYPE = {
 
 export const DATA_TYPES = new Set(Object.values(DATA_TYPE));
 
+// Internal read-only type for module-level `const text = "..."` string
+// literals. They lower to `core_string::FlashString` on platforms with
+// flash strings, so the checker and LSP reject mutation while keeping the
+// read-only accessors available. Not an annotatable user type.
+export const FLASH_STRING_TYPE = "FlashString";
+
 export const OBJECT_TYPE = "Object";
 
 export const FLOAT_TYPES = new Set([DATA_TYPE.f32, DATA_TYPE.f64]);
@@ -66,6 +72,9 @@ export const ERROR_CODE = {
 	emptyImport: `${ERROR_PREFIX}emptyImport`,
 	emptyImportSource: `${ERROR_PREFIX}emptyImportSource`,
 	unknownLibrary: `${ERROR_PREFIX}unknownLibrary`,
+	unknownModuleAlias: `${ERROR_PREFIX}unknownModuleAlias`,
+	moduleAliasOutsideProject: `${ERROR_PREFIX}moduleAliasOutsideProject`,
+	invalidModuleAlias: `${ERROR_PREFIX}invalidModuleAlias`,
 	unknownImport: `${ERROR_PREFIX}unknownImport`,
 	duplicateImport: `${ERROR_PREFIX}duplicateImport`,
 	wrongArgumentCount: `${ERROR_PREFIX}wrongArgumentCount`,
@@ -135,6 +144,7 @@ export const ERROR_CODE = {
 	floatModulo: `${ERROR_PREFIX}floatModulo`,
 	constReassignment: `${ERROR_PREFIX}constReassignment`,
 	methodAssignment: `${ERROR_PREFIX}methodAssignment`,
+	readOnlyFlashString: `${ERROR_PREFIX}readOnlyFlashString`,
 	functionFieldSignatureMismatch: `${ERROR_PREFIX}functionFieldSignatureMismatch`,
 	incompatibleReturnTypes: `${ERROR_PREFIX}incompatibleReturnTypes`,
 	returnTypeMismatch: `${ERROR_PREFIX}returnTypeMismatch`,
@@ -421,6 +431,7 @@ export const DATA_TYPE_TO_C_TYPE = {
 	[DATA_TYPE.char]: "char",
 	[DATA_TYPE.boolean]: "boolean",
 	[DATA_TYPE.string]: "core_string::String",
+	[FLASH_STRING_TYPE]: "core_string::FlashString",
 	[DATA_TYPE.void]: "void",
 };
 

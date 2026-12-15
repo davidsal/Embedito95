@@ -6,6 +6,7 @@ import {
 	inferLiteralType,
 	isNarrowedAt,
 	isObjectShapeType,
+	isStringType,
 	LOGICAL_OPERATORS,
 	normalizeOperandTypes,
 	parseArrayType,
@@ -166,7 +167,11 @@ const resolveMemberDataType = (node, context) => {
 };
 
 const resolveIndexDataType = (node, context) => {
-	const arrayType = parseArrayType(resolveExpressionType(node.object, context));
+	const objectType = resolveExpressionType(node.object, context);
+	if (isStringType(objectType)) {
+		return DATA_TYPE.char;
+	}
+	const arrayType = parseArrayType(objectType);
 	return arrayType ? arrayType.elementType : UNRESOLVED_TYPE;
 };
 
@@ -206,8 +211,9 @@ const resolveCallDataType = (node, context) => {
 		if (arrayMethod) {
 			return arrayMethod.returnType;
 		}
-		const stringMethod =
-			objectType === DATA_TYPE.string ? resolveStringMethod(methodName) : null;
+		const stringMethod = isStringType(objectType)
+			? resolveStringMethod(methodName, objectType)
+			: null;
 		return stringMethod ? stringMethod.returnType : null;
 	}
 	return null;
