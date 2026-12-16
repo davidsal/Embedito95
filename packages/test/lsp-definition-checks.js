@@ -306,6 +306,46 @@ const checkImportDefinitionFallback = () => {
 	);
 };
 
+const PRIVATE_IMPORT_SOURCE = [
+	'import { UNWRITTEN_CELL } from "@embedito95/eeprom"',
+	"const value = UNWRITTEN_CELL",
+].join("\n");
+
+const checkPrivateImportDefinition = () => {
+	const usageDefinition = resolveDefinitionAt(
+		LIBRARY_DOCUMENT_URI,
+		PRIVATE_IMPORT_SOURCE,
+		1,
+		"const value = UNWRITTEN_CELL".indexOf("UNWRITTEN_CELL") + 1,
+	);
+	const specifierDefinition = resolveDefinitionAt(
+		LIBRARY_DOCUMENT_URI,
+		PRIVATE_IMPORT_SOURCE,
+		0,
+		"import { UNWRITTEN_CELL }".indexOf("UNWRITTEN_CELL") + 1,
+	);
+	return [
+		expectDocumentLocation(
+			"LSP definition of a non-exported library name falls back to the import specifier",
+			usageDefinition,
+			LIBRARY_DOCUMENT_URI,
+			0,
+			9,
+			0,
+			23,
+		),
+		expectDocumentLocation(
+			"LSP definition on a non-exported import specifier stays on the specifier",
+			specifierDefinition,
+			LIBRARY_DOCUMENT_URI,
+			0,
+			9,
+			0,
+			23,
+		),
+	];
+};
+
 const UNRESOLVABLE_SOURCE = "const value = unknownSymbol";
 
 const checkUnresolvableDefinition = () => {
@@ -443,6 +483,7 @@ export const runLspDefinitionChecks = () => {
 		...checkImportDefinitions(),
 		...checkAliasedImportDefinitions(),
 		...checkLocalModuleDefinitions(),
+		...checkPrivateImportDefinition(),
 		checkImportDefinitionFallback(),
 		checkUnresolvableDefinition(),
 	];

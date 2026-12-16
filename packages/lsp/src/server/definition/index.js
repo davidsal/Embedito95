@@ -60,6 +60,9 @@ const findSpecifierContaining = (syntaxTree, line, column) => {
 };
 
 const matchesExportedDeclaration = (statement, exportName) => {
+	if (!statement.export) {
+		return false;
+	}
 	if (statement.type === AST_NODE.variableDeclaration) {
 		return statement.declarations?.[0]?.id?.name === exportName;
 	}

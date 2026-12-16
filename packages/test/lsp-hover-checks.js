@@ -2695,6 +2695,120 @@ const checkLexicalShadowingHover = async () => {
 	];
 };
 
+const FUNCTION_SHADOW_HOVER_SOURCE = [
+	"const choose = (value: i8): i8 => {",
+	"    return value",
+	"}",
+	"const main = () => {",
+	"    const choose = (value: string): string => {",
+	"        return value",
+	"    }",
+	"    const alias = choose",
+	'    return choose("x")',
+	"}",
+].join("\n");
+
+const NON_CALLABLE_SHADOW_HOVER_SOURCE = [
+	"const choose = (value: i8): i8 => {",
+	"    return value",
+	"}",
+	"const main = () => {",
+	'    const choose: string = "x"',
+	"    const result = choose(1)",
+	"    return result",
+	"}",
+].join("\n");
+
+const PARAMETER_SHADOW_HOVER_SOURCE = [
+	"const scope = (persona: u8) => {",
+	"    if (true) {",
+	"        const persona: f32 = 1.0",
+	"        use(persona)",
+	"    }",
+	"    use(persona)",
+	"}",
+].join("\n");
+
+const checkLexicalFunctionShadowingHover = async () => {
+	const aliasHover = await hoverInDocument(
+		DOCUMENT_URI,
+		FUNCTION_SHADOW_HOVER_SOURCE,
+		findPosition(
+			FUNCTION_SHADOW_HOVER_SOURCE,
+			"const alias = choose",
+			"const ".length,
+		),
+	);
+	const callHover = await hoverInDocument(
+		DOCUMENT_URI,
+		FUNCTION_SHADOW_HOVER_SOURCE,
+		findPosition(
+			FUNCTION_SHADOW_HOVER_SOURCE,
+			'return choose("x")',
+			"return ".length,
+		),
+	);
+	const nonCallableHover = await hoverInDocument(
+		DOCUMENT_URI,
+		NON_CALLABLE_SHADOW_HOVER_SOURCE,
+		findPosition(
+			NON_CALLABLE_SHADOW_HOVER_SOURCE,
+			"const result = choose(1)",
+			"const ".length,
+		),
+	);
+	return [
+		expectEqual(
+			"LSP hover of an alias to a shadowed local function shows the local signature",
+			aliasHover,
+			"```e95\nconst alias: (value: string) => string\n```",
+		),
+		expectEqual(
+			"LSP hover of a call to a shadowed local function shows the local signature",
+			callHover,
+			"```e95\nchoose: (value: string) => string\n```",
+		),
+		expectEqual(
+			"LSP hover of a call to a non-callable local binding shadowing a function shows no type",
+			nonCallableHover,
+			null,
+		),
+	];
+};
+
+const checkParameterShadowingHover = async () => {
+	const innerHover = await hoverInDocument(
+		DOCUMENT_URI,
+		PARAMETER_SHADOW_HOVER_SOURCE,
+		findPosition(
+			PARAMETER_SHADOW_HOVER_SOURCE,
+			"        use(persona)",
+			"        use(".length,
+		),
+	);
+	const outerHover = await hoverInDocument(
+		DOCUMENT_URI,
+		PARAMETER_SHADOW_HOVER_SOURCE,
+		findPosition(
+			PARAMETER_SHADOW_HOVER_SOURCE,
+			"    }\n    use(persona)",
+			"    }\n    use(".length,
+		),
+	);
+	return [
+		expectEqual(
+			"LSP hover resolves a block local over a shadowed parameter",
+			innerHover,
+			"```e95\nconst persona: f32 = 1\n```",
+		),
+		expectEqual(
+			"LSP hover returns to the outer parameter after the shadowing block",
+			outerHover,
+			"```e95\npersona: u8\n```",
+		),
+	];
+};
+
 export const runLspHoverChecks = async () => {
 	return [
 		await checkLocalClosureHover(),
@@ -2746,6 +2860,8 @@ export const runLspHoverChecks = async () => {
 		...(await checkNarrowedMemberHover()),
 		...(await checkUnifiedParameterFormattingHover()),
 		...(await checkLexicalShadowingHover()),
+		...(await checkLexicalFunctionShadowingHover()),
+		...(await checkParameterShadowingHover()),
 		await checkLibraryFieldCompletions(),
 		checkStringMethodNestedDiagnostics(),
 		checkStringMethodArgumentTypeDiagnostics(),

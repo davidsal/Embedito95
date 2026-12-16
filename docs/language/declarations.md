@@ -42,10 +42,14 @@ Every declaration has a lexical scope:
 - Lexical resolution applies to the checker, codegen, hover, completions and
   go-to-definition: a name always resolves to the innermost visible
   declaration. Hover reports the inner declaration's type and documentation,
-  completions only offer bindings visible at the cursor (without duplicate
-  shadowed names), and go-to-definition jumps to the inner declaration. An
-  import jumps to its target declaration in the library or local module when
-  available, and otherwise to the import specifier.
+  and completions only offer bindings visible at the cursor (without duplicate
+  shadowed names).
+- Go-to-definition covers local variables, constants, parameters, imports,
+  module functions and their aliases, and local module bindings: a shadowed
+  name jumps to the declaration visible in its scope. An import jumps to its
+  exported target declaration in the library or local module when available
+  (only exported symbols are matched), and otherwise to the import specifier.
+  Type and enum names are not resolved by go-to-definition yet.
 
 ```e95
 const SPEED = 10

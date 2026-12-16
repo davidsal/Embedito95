@@ -6,6 +6,7 @@ import {
 	isNarrowedAt,
 	resolveExpressionType,
 	resolveVariableType,
+	resolveVisibleBinding,
 } from "embedito95-core";
 import { formatDocComment, getDocComment } from "../shared/doc-comments.js";
 import { findLibraryFunctionExport } from "../shared/type-inference.js";
@@ -93,17 +94,43 @@ export const resolveParameterHover = (context) => {
 
 const FUNCTION_TYPE_PATTERN = /^\(.*\)\s*=>/;
 
+const findVisibleFunctionDeclaration = (name, location, context) => {
+	const binding = resolveVisibleBinding(context.syntaxTree, name, location);
+	if (!binding) {
+		return findFunctionDeclaration(context.syntaxTree, name);
+	}
+	if (binding.kind !== "variable") {
+		return null;
+	}
+	const initializer = binding.declaration?.init;
+	return initializer?.type === AST_NODE.functionExpression ? initializer : null;
+};
+
+const findVisibleLibraryFunction = (name, location, context) => {
+	const binding = resolveVisibleBinding(context.syntaxTree, name, location);
+	if (binding && binding.kind !== "import") {
+		return null;
+	}
+	return findLibraryFunctionExport(
+		name,
+		context.allExports,
+		context.importAliases,
+		context.importOrigins,
+	);
+};
+
 // A `const p = fn` binds the callable value, not its return type, so the hover
 // renders the function signature: the local declaration or the library export
-// the identifier names.
+// the identifier names, resolved at the initializer's lexical position.
 const resolveFunctionValueType = (initializer, context) => {
 	if (initializer?.type !== AST_NODE.identifier) {
 		return null;
 	}
 
-	const localFunction = findFunctionDeclaration(
-		context.syntaxTree,
+	const localFunction = findVisibleFunctionDeclaration(
 		initializer.name,
+		initializer.loc,
+		context,
 	);
 
 	if (localFunction) {
@@ -118,17 +145,50 @@ const resolveFunctionValueType = (initializer, context) => {
 		);
 	}
 
-	const libraryFunction = findLibraryFunctionExport(
+	const libraryFunction = findVisibleLibraryFunction(
 		initializer.name,
-		context.allExports,
-		context.importAliases,
-		context.importOrigins,
+		initializer.loc,
+		context,
 	);
 
 	if (libraryFunction) {
 		return getLibraryFunctionSignature(libraryFunction);
 	}
 
+	return null;
+};
+
+const isFunctionTypeText = (valueType) => {
+	return valueType ? FUNCTION_TYPE_PATTERN.test(valueType) : null;
+};
+
+const resolveBindingCallableStatus = (binding, name, callee, context) => {
+	if (binding.kind === "variable") {
+		const initializer = binding.declaration?.init;
+		if (initializer?.type === AST_NODE.functionExpression) {
+			return true;
+		}
+		return isFunctionTypeText(context.resolveNameType?.(name, callee.loc));
+	}
+	if (binding.kind === "parameter") {
+		const declaredType =
+			binding.parameter?.typeAnnotation?.type ??
+			context.resolveNameType?.(name, callee.loc);
+		return isFunctionTypeText(declaredType);
+	}
+	if (binding.kind === "import") {
+		if (
+			findLibraryFunctionExport(
+				name,
+				context.allExports,
+				context.importAliases,
+				context.importOrigins,
+			)
+		) {
+			return true;
+		}
+		return isFunctionTypeText(context.resolveNameType?.(name, callee.loc));
+	}
 	return null;
 };
 
@@ -140,6 +200,11 @@ const resolveCallableStatus = (callee, context) => {
 
 	if (!name) {
 		return null;
+	}
+
+	const binding = resolveVisibleBinding(context.syntaxTree, name, callee.loc);
+	if (binding) {
+		return resolveBindingCallableStatus(binding, name, callee, context);
 	}
 
 	if (findFunctionDeclaration(context.syntaxTree, name)) {
