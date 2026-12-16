@@ -2923,6 +2923,80 @@ const checkParameterShadowingHover = async () => {
 	];
 };
 
+const IMPORTED_ENUM_SHADOW_HOVER_SOURCE = [
+	'import { Pin } from "@embedito95/gpio"',
+	"const main = () => {",
+	"    const Pin = 1",
+	"    const pin: Pin = 1",
+	"    return pin",
+	"}",
+].join("\n");
+
+const LOCAL_TYPE_SHADOW_HOVER_SOURCE = [
+	"const main = () => {",
+	"    type Persona = { name: string }",
+	"    const Persona = 1",
+	'    const item: Persona = { name: "x" }',
+	"    return item",
+	"}",
+].join("\n");
+
+const MODULE_TYPE_SHADOW_HOVER_SOURCE = [
+	"type Persona = { name: string }",
+	"const main = () => {",
+	"    const Persona = 1",
+	'    const item: Persona = { name: "x" }',
+	"    return item",
+	"}",
+].join("\n");
+
+const checkTypeReferenceHover = async () => {
+	const importedEnumHover = await hoverInDocument(
+		MATH_DOCUMENT_URI,
+		IMPORTED_ENUM_SHADOW_HOVER_SOURCE,
+		findPosition(
+			IMPORTED_ENUM_SHADOW_HOVER_SOURCE,
+			"    const pin: Pin = 1",
+			"    const pin: ".length,
+		),
+	);
+	const localTypeHover = await hoverInDocument(
+		DOCUMENT_URI,
+		LOCAL_TYPE_SHADOW_HOVER_SOURCE,
+		findPosition(
+			LOCAL_TYPE_SHADOW_HOVER_SOURCE,
+			"    const item: Persona",
+			"    const item: ".length,
+		),
+	);
+	const moduleTypeHover = await hoverInDocument(
+		DOCUMENT_URI,
+		MODULE_TYPE_SHADOW_HOVER_SOURCE,
+		findPosition(
+			MODULE_TYPE_SHADOW_HOVER_SOURCE,
+			"    const item: Persona",
+			"    const item: ".length,
+		),
+	);
+	return [
+		expectEqual(
+			"LSP hover of an imported enum annotation resolves the enum over a local value homonym",
+			importedEnumHover,
+			"```e95\nenum Pin\n```\n\nAvailable pins",
+		),
+		expectEqual(
+			"LSP hover of a local type annotation resolves the type over a local value homonym",
+			localTypeHover,
+			"```e95\ntype Persona = {\n    name: string\n}\n```",
+		),
+		expectEqual(
+			"LSP hover of a module type annotation resolves the type over a local value homonym",
+			moduleTypeHover,
+			"```e95\ntype Persona = {\n    name: string\n}\n```",
+		),
+	];
+};
+
 export const runLspHoverChecks = async () => {
 	return [
 		await checkLocalClosureHover(),
@@ -2976,6 +3050,7 @@ export const runLspHoverChecks = async () => {
 		...(await checkLexicalShadowingHover()),
 		...(await checkLexicalFunctionShadowingHover()),
 		...(await checkParameterShadowingHover()),
+		...(await checkTypeReferenceHover()),
 		...(await checkRecommendationShadowHover()),
 		await checkLibraryFieldCompletions(),
 		checkStringMethodNestedDiagnostics(),

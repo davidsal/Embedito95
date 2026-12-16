@@ -18,6 +18,7 @@ import {
 	loadProjectLibraryExports,
 } from "../shared/libraries.js";
 import { buildProjectTypeInference } from "../shared/type-inference.js";
+import { findTypeReferenceAt } from "../shared/type-references.js";
 import {
 	findIdentifierAt,
 	findLiteralAt,
@@ -181,24 +182,53 @@ const resolveMemberObjectType = (context, memberReceiver) => {
 	);
 };
 
+const resolveValueOrTypeBinding = (syntaxTree, name, location) => {
+	const valueBinding = resolveVisibleBinding(
+		syntaxTree,
+		name,
+		location,
+		BINDING_NAMESPACE.value,
+	);
+	if (valueBinding) {
+		return valueBinding;
+	}
+	return resolveVisibleBinding(
+		syntaxTree,
+		name,
+		location,
+		BINDING_NAMESPACE.type,
+	);
+};
+
+const resolveTypeReferenceBinding = (context) => {
+	const typeReference = findTypeReferenceAt(
+		context.syntaxTree,
+		context.line,
+		context.column,
+	);
+	if (!typeReference) {
+		return null;
+	}
+	return resolveVisibleBinding(
+		context.syntaxTree,
+		typeReference.name,
+		typeReference.loc,
+		BINDING_NAMESPACE.type,
+	);
+};
+
 const resolveContextBinding = (context) => {
+	if (context.isTypeReference) {
+		return resolveTypeReferenceBinding(context);
+	}
 	if (!context.identifier || context.identifier.memberExpression) {
 		return null;
 	}
-	let binding = resolveVisibleBinding(
+	const binding = resolveValueOrTypeBinding(
 		context.syntaxTree,
 		context.name,
 		context.identifier.loc,
-		BINDING_NAMESPACE.value,
 	);
-	if (!binding) {
-		binding = resolveVisibleBinding(
-			context.syntaxTree,
-			context.name,
-			context.identifier.loc,
-			BINDING_NAMESPACE.type,
-		);
-	}
 	// Imported names keep their library/member hover path; only local and
 	// parameter bindings need the lexical declaration override here.
 	if (!binding || binding.kind === "import") {
@@ -208,9 +238,13 @@ const resolveContextBinding = (context) => {
 };
 
 const resolveNamedHover = (context) => {
+	const typeReference = context.identifier
+		? null
+		: findTypeReferenceAt(context.syntaxTree, context.line, context.column);
 	context.name = context.identifier
 		? context.identifier.name
-		: (findTypeNameAt(context.syntaxTree, context.line, context.column) ??
+		: (typeReference?.name ??
+			findTypeNameAt(context.syntaxTree, context.line, context.column) ??
 			null);
 	context.isTypeReference = !context.identifier && context.name !== null;
 	context.resolvedBinding = resolveContextBinding(context);

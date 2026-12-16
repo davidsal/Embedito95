@@ -192,7 +192,7 @@ const buildEnumExportHover = (context, enumMembers, docSection) => {
 
 	const pinKeys =
 		context.name === "Pin" && !enumMembers[context.name]?.length
-			? Object.keys(hoverPlatform.pins)
+			? Object.keys(hoverPlatform?.pins ?? {})
 			: null;
 	const members = pinKeys ?? enumMembers[context.name] ?? [];
 	const signature = `\`\`\`e95\nenum ${context.name}\n\`\`\``;
