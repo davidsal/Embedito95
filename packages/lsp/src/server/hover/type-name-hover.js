@@ -1,9 +1,9 @@
 import { formatDocComment } from "../shared/doc-comments.js";
-import { getLibraryDocComment } from "../shared/library-docs.js";
 import {
 	formatMethodParameterList,
 	OPTIONAL_TYPE_SUFFIX,
-} from "./formatting.js";
+} from "../shared/formatting.js";
+import { getLibraryDocComment } from "../shared/library-docs.js";
 import { NOT_HANDLED } from "./local-steps.js";
 
 // Hover when the cursor sits on a TYPE reference (a name inside a type

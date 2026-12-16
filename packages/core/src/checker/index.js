@@ -39,6 +39,10 @@ export {
 	makeResolveImportedName,
 } from "./imports.js";
 export {
+	collectVisibleBindings,
+	resolveVisibleBinding,
+} from "./lexical-scope.js";
+export {
 	buildImportedFunctionDefinitions,
 	buildImportedValueTypes,
 	buildLibraryFunctionDefinitions,

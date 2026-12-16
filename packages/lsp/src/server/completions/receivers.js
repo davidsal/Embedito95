@@ -2,8 +2,10 @@ import { AST_NODE, walk } from "embedito95-core";
 
 // The parser leaves the property of a trailing member access empty (or reads the
 // next token as it), so the receiver is located by the dot it belongs to instead
-// of by the property name: the innermost member expression whose object ends on
-// that dot line at or before it owns the access.
+// of by the property name: the innermost member expression whose span contains
+// that dot owns the access, and its object is the receiver. The object may end
+// on an earlier line (`foo\n  .bar.`), so the comparison is positional rather
+// than line-bound.
 const WALK_SKIP_KEYS = ["loc", "typeAnnotation"];
 const DOT_PARTIAL_PATTERN = /\.([a-zA-Z0-9_]*)$/;
 
@@ -29,16 +31,16 @@ const isDotInsideMember = (member, dotLocation) => {
 	);
 };
 
-const getDotDistance = (member, dotLocation) => {
+const getReceiverAnchor = (member, dotLocation) => {
 	const objectEnd = member.object?.loc?.end;
 
-	if (!objectEnd || objectEnd.line !== dotLocation.line) {
+	if (!objectEnd) {
 		return null;
 	}
-
-	const distance = dotLocation.column - objectEnd.column;
-
-	return distance >= 0 ? distance : null;
+	if (compareLocations(objectEnd, dotLocation) > 0) {
+		return null;
+	}
+	return objectEnd;
 };
 
 const isReceiverCandidate = (node, dotLocation) => {
@@ -46,17 +48,16 @@ const isReceiverCandidate = (node, dotLocation) => {
 		node.type === AST_NODE.memberExpression &&
 		Boolean(node.object) &&
 		isDotInsideMember(node, dotLocation) &&
-		getDotDistance(node, dotLocation) !== null
+		getReceiverAnchor(node, dotLocation) !== null
 	);
 };
 
 // The receiver at the dot is the candidate whose object ends closest to it, so
 // nested accesses keep the whole left-hand expression (`a.b.` uses `a.b`).
 const isCloserReceiverCandidate = (candidate, current, dotLocation) => {
-	return (
-		getDotDistance(candidate, dotLocation) <
-		getDotDistance(current, dotLocation)
-	);
+	const candidateAnchor = getReceiverAnchor(candidate, dotLocation);
+	const currentAnchor = getReceiverAnchor(current, dotLocation);
+	return compareLocations(candidateAnchor, currentAnchor) > 0;
 };
 
 const enterReceiverCandidate = (node, state) => {

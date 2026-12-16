@@ -14,7 +14,7 @@ import {
 	findFunctionDeclaration,
 	findVariableDeclaration,
 } from "./ast-finders.js";
-import { findParameterInfo } from "./doc-sections.js";
+import { buildParameterInfo, findParameterInfo } from "./doc-sections.js";
 import {
 	formatCastWarningsSection,
 	formatObjectShapeType,
@@ -32,7 +32,37 @@ import {
 
 export const NOT_HANDLED = Symbol("notHandled");
 
+const resolveParameterHoverFromBinding = (context, binding) => {
+	const parameterHover = buildParameterInfo(
+		context.comments,
+		context.name,
+		binding.parameter,
+		binding.statement,
+	);
+	const castSection = formatParameterCastWarningsSection(
+		context.line,
+		context.column,
+		context.allCastWarnings,
+		parameterHover.parameter.name,
+		parameterHover.functionExpression.loc,
+	);
+
+	return {
+		contents: {
+			kind: "markdown",
+			value: parameterHover.contents.value + castSection,
+		},
+	};
+};
+
 export const resolveParameterHover = (context) => {
+	if (context.resolvedBinding) {
+		if (context.resolvedBinding.kind !== "parameter") {
+			return NOT_HANDLED;
+		}
+		return resolveParameterHoverFromBinding(context, context.resolvedBinding);
+	}
+
 	const parameterHover = findParameterInfo(
 		context.syntaxTree,
 		context.comments,
@@ -268,11 +298,17 @@ export const resolveAwaitHover = (context) => {
 	};
 };
 
+const findHoveredVariableDeclaration = (context) => {
+	if (context.resolvedBinding) {
+		return context.resolvedBinding.kind === "variable"
+			? context.resolvedBinding.statement
+			: null;
+	}
+	return findVariableDeclaration(context.syntaxTree, context.name);
+};
+
 export const resolveVariableHover = (context) => {
-	const variableDeclaration = findVariableDeclaration(
-		context.syntaxTree,
-		context.name,
-	);
+	const variableDeclaration = findHoveredVariableDeclaration(context);
 
 	if (!variableDeclaration) {
 		return NOT_HANDLED;
@@ -339,11 +375,21 @@ export const resolveVariableHover = (context) => {
 	};
 };
 
+const findHoveredFunctionExpression = (context) => {
+	if (context.resolvedBinding) {
+		if (context.resolvedBinding.kind !== "variable") {
+			return null;
+		}
+		const declaration = context.resolvedBinding.declaration;
+		return declaration?.init?.type === AST_NODE.functionExpression
+			? declaration.init
+			: null;
+	}
+	return findFunctionDeclaration(context.syntaxTree, context.name);
+};
+
 export const resolveFunctionHover = (context) => {
-	const functionExpression = findFunctionDeclaration(
-		context.syntaxTree,
-		context.name,
-	);
+	const functionExpression = findHoveredFunctionExpression(context);
 
 	if (!functionExpression) {
 		return NOT_HANDLED;

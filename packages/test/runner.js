@@ -58,6 +58,7 @@ import {
 	LOCAL_MODULE_LIBRARY_INCLUDE_UNIT_CHECKS_GROUP,
 	LOCAL_MODULE_SINGLETON_IDENTITY_UNIT_CHECKS_GROUP,
 	LSP_COMPLETION_UNIT_CHECKS_GROUP,
+	LSP_DEFINITION_UNIT_CHECKS_GROUP,
 	LSP_DIAGNOSTICS_UNIT_CHECKS_GROUP,
 	LSP_HOVER_UNIT_CHECKS_GROUP,
 	MEMBER_ACCESS_UNIT_CHECKS_GROUP,
@@ -120,6 +121,7 @@ import { runLocalModuleHandleChecks } from "./local-module-handle-checks.js";
 import { runLocalModuleLibraryIncludeChecks } from "./local-module-library-include-checks.js";
 import { runLocalModuleSingletonIdentityChecks } from "./local-module-singleton-identity-checks.js";
 import { runLspCompletionChecks } from "./lsp-completion-checks.js";
+import { runLspDefinitionChecks } from "./lsp-definition-checks.js";
 import { runLspDiagnosticsChecks } from "./lsp-diagnostics-checks.js";
 import { runLspHoverChecks } from "./lsp-hover-checks.js";
 import { runLspInterruptChecks } from "./lsp-interrupt-checks.js";
@@ -683,6 +685,10 @@ export const run = async () => {
 	const lspCompletionResults = runLspCompletionChecks();
 	reportUnitChecks(LSP_COMPLETION_UNIT_CHECKS_GROUP, lspCompletionResults);
 	collectMismatches(lspCompletionResults, mismatches);
+
+	const lspDefinitionResults = runLspDefinitionChecks();
+	reportUnitChecks(LSP_DEFINITION_UNIT_CHECKS_GROUP, lspDefinitionResults);
+	collectMismatches(lspDefinitionResults, mismatches);
 
 	const platformNames = listPlatformNames();
 	const parityErrors = validatePlatformTestParity(platformNames);

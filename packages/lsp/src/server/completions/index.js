@@ -26,8 +26,9 @@ import {
 // reaches the AST. Closing the interpolation and the template at the cursor
 // yields the same nodes the completed source would produce, and lets the
 // existing receiver/completion steps work unchanged.
-const TEMPLATE_INTERPOLATION_TAIL_PATTERN = /\$\{[^}]*$/;
+const TEMPLATE_INTERPOLATION_TAIL_PATTERN = /\$\{[^}]*$/s;
 const TEMPLATE_INTERPOLATION_CLOSERS = "}`";
+const LINE_BREAK = "\n";
 
 const isCursorCovered = (tokens, position) => {
 	const eof = tokens[tokens.length - 1];
@@ -39,20 +40,28 @@ const isCursorCovered = (tokens, position) => {
 	return eof.column >= position.character + 1;
 };
 
+const getCursorOffset = (source, position) => {
+	const lines = source.split(LINE_BREAK);
+	let offset = 0;
+	for (let index = 0; index < position.line; index++) {
+		offset += (lines[index]?.length ?? 0) + LINE_BREAK.length;
+	}
+	return offset + position.character;
+};
+
 const closeTemplateInterpolationAtCursor = (source, position) => {
-	const lines = source.split("\n");
-	const currentLine = lines[position.line] ?? "";
-	const beforeCursor = currentLine.slice(0, position.character);
+	const offset = getCursorOffset(source, position);
+	const beforeCursor = source.slice(0, offset);
 
 	if (!TEMPLATE_INTERPOLATION_TAIL_PATTERN.test(beforeCursor)) {
 		return source;
 	}
 
-	const afterCursor = currentLine.slice(position.character);
-	lines[position.line] =
-		`${beforeCursor}${TEMPLATE_INTERPOLATION_CLOSERS}${afterCursor}`;
-
-	return lines.join("\n");
+	return (
+		source.slice(0, offset) +
+		TEMPLATE_INTERPOLATION_CLOSERS +
+		source.slice(offset)
+	);
 };
 
 const parseSyntaxTree = (source) => {

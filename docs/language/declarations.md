@@ -23,6 +23,43 @@ let temperature: f32 = 0.0   // explicit type
   infer from, so write `let x: T | null = null`. Only nullable declarations may
   start as `null`.
 
+## Scope and shadowing
+
+Every declaration has a lexical scope:
+
+- Module declarations (`const`, `let`, `type`, `enum` and `import` bindings)
+  are visible throughout the whole module.
+- A function's parameters and its body share one scope. A local in the body
+  cannot reuse a parameter's name (or the function's own name), and a
+  parameter cannot be repeated.
+- Blocks, loops and `switch` bodies create nested lexical scopes. A nested
+  block may shadow an outer local or a module/import binding, and the inner
+  binding is the one used inside that block. Sibling blocks and sibling
+  functions do not see each other's locals.
+- Redeclaring the same name in the same scope is an error
+  (`duplicateDeclaration`). Shadowing in a nested scope or at module scope is
+  legal.
+- Lexical resolution applies to the checker, codegen, hover, completions and
+  go-to-definition: a name always resolves to the innermost visible
+  declaration. Hover reports the inner declaration's type and documentation,
+  completions only offer bindings visible at the cursor (without duplicate
+  shadowed names), and go-to-definition jumps to the inner declaration. An
+  import jumps to its target declaration in the library or local module when
+  available, and otherwise to the import specifier.
+
+```e95
+const SPEED = 10
+
+const run = (speed: i16) => {
+    const offset = 1
+    if (speed > 0) {
+        const SPEED = 20
+        // Here SPEED is the block-local 20.
+    }
+    // Here SPEED is the module-level 10.
+}
+```
+
 ## Functions
 
 Functions are arrow functions assigned to `const`. Parameters need an explicit

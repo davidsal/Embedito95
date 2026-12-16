@@ -262,6 +262,7 @@ export const REGISTRY_INT_TYPE_PARITY_UNIT_CHECKS_GROUP =
 	"registry-int-type-parity";
 export const LINT_POLICY_UNIT_CHECKS_GROUP = "lint-policy";
 export const LSP_COMPLETION_UNIT_CHECKS_GROUP = "lsp-completion";
+export const LSP_DEFINITION_UNIT_CHECKS_GROUP = "lsp-definition";
 export const LSP_HOVER_UNIT_CHECKS_GROUP = "lsp-hover";
 export const LSP_DIAGNOSTICS_UNIT_CHECKS_GROUP = "lsp-diagnostics";
 export const VSCODE_INDENTATION_UNIT_CHECKS_GROUP = "vscode-indentation";

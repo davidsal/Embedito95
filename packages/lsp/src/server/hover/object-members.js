@@ -11,7 +11,7 @@ import {
 	resolveStringMethod,
 	unwrapAsyncTaskType,
 } from "embedito95-core";
-import { formatMethodParameterList } from "./formatting.js";
+import { formatMethodParameterList } from "../shared/formatting.js";
 
 const ASYNC_TASK_VALUE_FIELD = "value";
 

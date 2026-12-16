@@ -8,6 +8,7 @@ import {
 	parse,
 	resolveLiteralDataType,
 	resolveReceiverType,
+	resolveVisibleBinding,
 	tokenize,
 } from "embedito95-core";
 import { formatDocComment, getDocComment } from "../shared/doc-comments.js";
@@ -134,12 +135,14 @@ const buildContext = (requestParameters, document) => {
 
 const enrichHoverContext = (context, document) => {
 	context.allExports = loadProjectLibraryExports(document.uri);
+	context.narrowingRegions = collectNullNarrowing(context.syntaxTree);
 	const inference = buildProjectTypeInference({
 		syntaxTree: context.syntaxTree,
 		allExports: context.allExports,
 		importAliases: context.importAliases,
 		importOrigins: context.importOrigins,
 		platform: context.hoverPlatform,
+		narrowingRegions: context.narrowingRegions,
 	});
 	context.hoverWordSize = inference.wordSize;
 	context.wordType = inference.wordType;
@@ -147,7 +150,6 @@ const enrichHoverContext = (context, document) => {
 	context.variableTypes = inference.variableTypes;
 	context.resolveCallType = inference.resolveCallType;
 	context.resolveNameType = inference.resolveNameType;
-	context.narrowingRegions = collectNullNarrowing(context.syntaxTree);
 };
 
 const collectContextCastWarnings = (context) => {
@@ -178,12 +180,30 @@ const resolveMemberObjectType = (context, memberReceiver) => {
 	);
 };
 
+const resolveContextBinding = (context) => {
+	if (!context.identifier || context.identifier.memberExpression) {
+		return null;
+	}
+	const binding = resolveVisibleBinding(
+		context.syntaxTree,
+		context.name,
+		context.identifier.loc,
+	);
+	// Imported names keep their library/member hover path; only local and
+	// parameter bindings need the lexical declaration override here.
+	if (!binding || binding.kind === "import") {
+		return null;
+	}
+	return binding;
+};
+
 const resolveNamedHover = (context) => {
 	context.name = context.identifier
 		? context.identifier.name
 		: (findTypeNameAt(context.syntaxTree, context.line, context.column) ??
 			null);
 	context.isTypeReference = !context.identifier && context.name !== null;
+	context.resolvedBinding = resolveContextBinding(context);
 	const memberExpression = context.identifier?.memberExpression ?? null;
 	const memberReceiver = memberExpression?.object ?? null;
 
