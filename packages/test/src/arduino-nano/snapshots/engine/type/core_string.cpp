@@ -872,6 +872,16 @@ void String::appendText(const char *bytes, u16 addLength) {
 	}
 }
 
+u16 FlashString::length() const {
+	const char *cursor = (const char *)handle;
+	u16 length = 0;
+	while (_E95_READ_FLASH_BYTE(cursor)) {
+		length++;
+		cursor++;
+	}
+	return length;
+}
+
 bool FlashString::operator==(const char *other) const {
 	const char *right = (const char *)handle;
 	const char *left = other ? other : "";

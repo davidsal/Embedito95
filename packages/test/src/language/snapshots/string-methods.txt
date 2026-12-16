@@ -1,7 +1,8 @@
-// Read-only string API (index access, slicing, search, prefix/suffix and
-// equality). Types come from the shared STRING_METHODS table; diagnostics
-// come from the same check() the language server runs, including nested
-// blocks so arity/type reporting is verified where it is easy to miss.
+// Read-only string API (length, index access, charAt, slicing, search,
+// prefix/suffix and equality). Types come from the shared STRING_METHODS
+// table; diagnostics come from the same check() the language server runs,
+// including nested blocks so arity/type reporting is verified where it is
+// easy to miss.
 // read-only string methods infer their declared return types
 diagnostics:
 - none
@@ -14,6 +15,31 @@ types:
 - suffix => boolean
 - equal => boolean
 - equalIgnoringCase => boolean
+
+// indexed string access and charAt infer char without copying
+diagnostics:
+- error error.undefinedMethod @ 5:34: 'text.getSlice' is not a method of type 'FlashString'
+types:
+- lengthValue => u16
+- indexedValue => char
+- charAtValue => char
+- chainedValue => unresolved
+- text[0] => char
+- text.charAt(2) => char
+
+// charAt rejects wrong arity and non-numeric index
+diagnostics:
+- error error.wrongArgumentCount @ 2:24: 'text.charAt' expects 1 argument(s) but got 0
+- error error.argumentTypeMismatch @ 3:38: Argument 'index' expects type 'u16' but 'one' is 'string'
+types:
+- missing => char
+- wrongType => char
+
+// indexed access and charAt inside nested if blocks produce no diagnostics
+diagnostics:
+- none
+types:
+- nested => char
 
 // string method calls chain through their return type
 diagnostics:

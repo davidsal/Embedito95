@@ -2,6 +2,7 @@ import {
 	getNonNullableType,
 	isNullableType,
 	isNumericType,
+	isStringType,
 	NULL_TYPE,
 } from "./checker/types.js";
 import { DATA_TYPE, UNRESOLVED_TYPE } from "./constants.js";
@@ -11,7 +12,7 @@ import { DATA_TYPE, UNRESOLVED_TYPE } from "./constants.js";
 // functions, void — has no `String(...)` overload and would fail in C++.
 const isConvertiblePrimitive = (type) => {
 	return (
-		type === DATA_TYPE.string ||
+		isStringType(type) ||
 		type === DATA_TYPE.char ||
 		type === DATA_TYPE.boolean ||
 		isNumericType(type)

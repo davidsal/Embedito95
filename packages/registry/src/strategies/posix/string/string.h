@@ -27,4 +27,8 @@ _e95_replace_common
 
 } // namespace core_string
 
+#define _E95_FLASH_STRING(name, literal) \
+	static const char _e95_##name##_data[] = literal; \
+	const core_string::FlashString name = { _e95_##name##_data }
+
 #endif

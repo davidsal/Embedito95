@@ -1,4 +1,9 @@
-import { AST_NODE, DATA_TYPE, FLOAT_TYPES } from "../constants.js";
+import {
+	AST_NODE,
+	DATA_TYPE,
+	FLASH_STRING_TYPE,
+	FLOAT_TYPES,
+} from "../constants.js";
 
 export const RESERVED_NAMES = ["loop"];
 export const SETUP_FUNCTION = "setup";
@@ -24,7 +29,19 @@ export const TYPE_RANGES = {
 
 export const COMPARISON_OPERATORS = new Set(["<", "<=", ">", ">=", "==", "!="]);
 export const LOGICAL_OPERATORS = new Set(["??", "||", "&&"]);
-export const CHARACTER_TYPES = new Set([DATA_TYPE.char, DATA_TYPE.string]);
+export const CHARACTER_TYPES = new Set([
+	DATA_TYPE.char,
+	DATA_TYPE.string,
+	FLASH_STRING_TYPE,
+]);
+
+export const isFlashStringType = (type) => {
+	return type === FLASH_STRING_TYPE;
+};
+
+export const isStringType = (type) => {
+	return type === DATA_TYPE.string || type === FLASH_STRING_TYPE;
+};
 export const NEGATIVE_CAPABLE_OPERATORS = new Set(["-"]);
 export const NULL_TYPE = "null";
 

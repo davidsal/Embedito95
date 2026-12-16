@@ -93,7 +93,11 @@ export {
 	collectUserFunctionReturnTypes,
 	resolveProjectTypes,
 } from "./return-projects.js";
-export { resolveStringMethod, STRING_METHODS } from "./string-methods.js";
+export {
+	FLASH_STRING_METHODS,
+	resolveStringMethod,
+	STRING_METHODS,
+} from "./string-methods.js";
 export {
 	inferLiteralType,
 	resolveConstIntegerType,
@@ -107,9 +111,11 @@ export {
 	CHARACTER_TYPES,
 	COMPARISON_OPERATORS,
 	getNonNullableType,
+	isFlashStringType,
 	isNullableType,
 	isNullLiteralNode,
 	isNumericType,
+	isStringType,
 	LOGICAL_OPERATORS,
 	NULL_TYPE,
 	rangeFitsWithin,

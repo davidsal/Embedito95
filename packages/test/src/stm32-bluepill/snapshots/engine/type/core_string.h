@@ -144,6 +144,10 @@ public:
 	// Read-only accessors. Being const, they never touch the shared control
 	// block beyond reading it, so they do not detach a shared COW handle.
 	char getCharacter(u16 index) const;
+	// Alias of getCharacter that matches the FlashString byte accessor.
+	char charAt(u16 index) const {
+		return getCharacter(index);
+	}
 	String getSlice(u16 start, u16 end) const;
 	i16 findTextFrom(const String &needle, u16 from) const;
 	i16 findLastTextFrom(const String &needle, u16 from) const;
@@ -225,6 +229,35 @@ public:
 
 	operator _E95_FLASH_STRING_TYPE() const {
 		return handle;
+	}
+
+	// Number of bytes before the NUL terminator, read straight from flash.
+	u16 length() const;
+
+	// Read-only byte access at `index`, clamped to the text bounds: an index
+	// at or past `length()` returns '\0' without reading past the literal,
+	// matching String::getCharacter.
+	char charAt(u16 index) const {
+		if (!handle) {
+			return '\0';
+		}
+		const char *bytes = (const char *)handle;
+		u16 current = 0;
+		while (current < index) {
+			if ((char)_E95_READ_FLASH_BYTE(bytes + current) == '\0') {
+				return '\0';
+			}
+			current++;
+		}
+		return (char)_E95_READ_FLASH_BYTE(bytes + index);
+	}
+
+	char getCharacter(u16 index) const {
+		return charAt(index);
+	}
+
+	char operator[](u16 index) const {
+		return charAt(index);
 	}
 
 	bool operator==(const char *other) const;

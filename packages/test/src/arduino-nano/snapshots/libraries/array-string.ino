@@ -10,7 +10,7 @@ struct Point {
 };
 
 core_serial::SerialPort serial = core_serial::getSerial(core_serial::Serial::SERIAL_1);
-_E95_FLASH_STRING(greeting, "hi");
+core_string::String greeting = core_string::String("hi");
 core_string::String text = core_string::String("");
 core_array::Array<i16> fixed = { 10, 20, 30 };
 core_array::Array<i8> small = { 1, 2, 3 };

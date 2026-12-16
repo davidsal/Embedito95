@@ -5,29 +5,29 @@ import { buildLibraryFunctionDefinitions } from "../checker/library-types.js";
 import { resolveDefinitionReturnType } from "../checker/overloads.js";
 import {
 	AST_NODE,
+	CONFIG_FILE,
 	E95_EXTENSION,
+	ERROR_CODE,
 	MAIN_FILE,
 	MODULE_PREFIX,
 	UTF8,
 } from "../constants.js";
 import { tokenize } from "../lexer/index.js";
 import { parse } from "../parser/index.js";
+import { findEnclosingProjectRoot } from "./install.js";
 import { processLibraryAST, sanitizeNamespace } from "./libraries.js";
-
-const isRelativeSource = (source) => {
-	return (
-		typeof source === "string" &&
-		(source.startsWith("./") || source.startsWith("../"))
-	);
-};
+import {
+	isAliasModuleSource,
+	isLocalModuleSource,
+	loadProjectAliases,
+	resolveAliasedModulePath,
+} from "./module-aliases.js";
 
 const isFile = (path) => {
 	return existsSync(path) && statSync(path).isFile();
 };
 
-const resolveFromDirectory = (source, fromDirectory) => {
-	const candidate = resolve(fromDirectory, source);
-
+const resolveCandidatePath = (candidate) => {
 	if (isFile(candidate)) {
 		return candidate;
 	}
@@ -49,7 +49,11 @@ const resolveFromDirectory = (source, fromDirectory) => {
 	return null;
 };
 
-const resolveModuleFile = (source, fromDirectories) => {
+const resolveFromDirectory = (source, fromDirectory) => {
+	return resolveCandidatePath(resolve(fromDirectory, source));
+};
+
+const resolveFromDirectories = (source, fromDirectories) => {
 	for (const fromDirectory of fromDirectories) {
 		const resolved = resolveFromDirectory(source, fromDirectory);
 		if (resolved) {
@@ -60,6 +64,25 @@ const resolveModuleFile = (source, fromDirectories) => {
 	return null;
 };
 
+const resolveImportedSource = (imported, fromDirectories, aliases) => {
+	if (!isAliasModuleSource(imported.source)) {
+		return resolveFromDirectories(imported.source, fromDirectories);
+	}
+	const aliased = resolveAliasedModulePath(imported.source, aliases);
+	if (aliased.error) {
+		imported.error = aliased.error;
+		return null;
+	}
+	const resolved = resolveCandidatePath(aliased.path);
+	if (!resolved) {
+		imported.error = {
+			code: ERROR_CODE.unknownModuleAlias,
+			params: { name: imported.source },
+		};
+	}
+	return resolved;
+};
+
 const moduleName = (path) => {
 	const base = path.split(/[\\/]/).pop() ?? path;
 	return base.endsWith(E95_EXTENSION)
@@ -67,15 +90,15 @@ const moduleName = (path) => {
 		: base;
 };
 
-const collectRelativeImports = (ast) => {
+const collectLocalImports = (ast) => {
 	const imports = [];
 
 	for (const statement of ast.body) {
 		if (
 			statement.type === AST_NODE.importDeclaration &&
-			isRelativeSource(statement.source)
+			isLocalModuleSource(statement.source)
 		) {
-			imports.push({ source: statement.source, path: null });
+			imports.push({ source: statement.source, path: null, error: null });
 		}
 	}
 
@@ -88,7 +111,7 @@ const collectLibraryImports = (ast) => {
 	for (const statement of ast.body) {
 		if (
 			statement.type === AST_NODE.importDeclaration &&
-			!isRelativeSource(statement.source)
+			!isLocalModuleSource(statement.source)
 		) {
 			imports.push(statement.source);
 		}
@@ -110,7 +133,7 @@ const readModule = (path) => {
 		source,
 		ast,
 		comments,
-		imports: collectRelativeImports(ast),
+		imports: collectLocalImports(ast),
 		libraryImports: collectLibraryImports(ast),
 	};
 };
@@ -128,14 +151,14 @@ const buildImportTypeMaps = (info, libraries, byPath) => {
 		if (statement.type !== AST_NODE.importDeclaration) {
 			continue;
 		}
-		const isRelative = isRelativeSource(statement.source);
-		const dependency = isRelative
+		const isLocal = isLocalModuleSource(statement.source);
+		const dependency = isLocal
 			? byPath.get(pathBySource.get(statement.source))
 			: null;
-		const enumInfo = isRelative
+		const enumInfo = isLocal
 			? (dependency?.enumInfo ?? null)
 			: (libraries?.libraryEnumInfo?.[statement.source] ?? null);
-		const types = isRelative
+		const types = isLocal
 			? (dependency?.types ?? null)
 			: (libraries?.libraryTypes?.[statement.source] ?? null);
 
@@ -255,7 +278,7 @@ const readEntryImports = (entryPath) => {
 	const { tokens } = tokenize(source);
 	const { ast } = parse(tokens);
 
-	return collectRelativeImports(ast);
+	return collectLocalImports(ast);
 };
 
 const buildImportOverlay = (imports, byPath) => {
@@ -267,9 +290,14 @@ const buildImportOverlay = (imports, byPath) => {
 		libraryEnumInfo: {},
 		libraryObjectTypes: {},
 		libraryNamespaces: {},
+		moduleAliasErrors: {},
 	};
 
 	for (const imported of imports) {
+		if (imported.error) {
+			overlay.moduleAliasErrors[imported.source] = imported.error;
+			continue;
+		}
 		if (!imported.path) {
 			continue;
 		}
@@ -293,7 +321,7 @@ const buildImportOverlay = (imports, byPath) => {
 	return overlay;
 };
 
-const visitModule = (path, graph) => {
+const visitModule = (path, graph, aliases) => {
 	const existing = graph.byPath.get(path);
 	if (existing) {
 		return existing;
@@ -301,12 +329,12 @@ const visitModule = (path, graph) => {
 	const info = readModule(path);
 	graph.byPath.set(path, info);
 	for (const imported of info.imports) {
-		const resolved = resolveModuleFile(imported.source, [dirname(path)]);
+		const resolved = resolveImportedSource(imported, [dirname(path)], aliases);
 		if (!resolved) {
 			continue;
 		}
 		imported.path = resolved;
-		visitModule(resolved, graph);
+		visitModule(resolved, graph, aliases);
 	}
 	graph.order.push(info);
 	return info;
@@ -326,19 +354,45 @@ const makeLibrariesResolver = (entryPath, entryImports, byPath) => {
 	};
 };
 
+// A malformed config.json still marks the enclosing project root, so alias
+// diagnostics can explain the config error instead of reporting every alias as
+// unknown. The valid-config lookup above keeps normal projects on their
+// type-aware path.
+const findEnclosingConfigDirectory = (startDirectory) => {
+	let directory = startDirectory;
+	while (true) {
+		if (existsSync(join(directory, CONFIG_FILE))) {
+			return directory;
+		}
+		const parentDirectory = dirname(directory);
+		if (parentDirectory === directory) {
+			return null;
+		}
+		directory = parentDirectory;
+	}
+};
+
 export const loadLocalModules = (entryPath, options = {}) => {
 	const { extraDirectories = [], libraries = null } = options;
 	const graph = { byPath: new Map(), order: [] };
 	const entryDirectories = [dirname(entryPath), ...extraDirectories];
+	const fallbackStartDirectory = extraDirectories[0] ?? dirname(entryPath);
+	const projectRoot =
+		options.projectRoot ??
+		findEnclosingProjectRoot(dirname(entryPath)) ??
+		findEnclosingProjectRoot(fallbackStartDirectory) ??
+		findEnclosingConfigDirectory(dirname(entryPath)) ??
+		findEnclosingConfigDirectory(fallbackStartDirectory);
+	const aliases = loadProjectAliases(projectRoot);
 	const entryImports = readEntryImports(entryPath);
 
 	for (const imported of entryImports) {
-		const resolved = resolveModuleFile(imported.source, entryDirectories);
+		const resolved = resolveImportedSource(imported, entryDirectories, aliases);
 		if (!resolved) {
 			continue;
 		}
 		imported.path = resolved;
-		visitModule(resolved, graph);
+		visitModule(resolved, graph, aliases);
 	}
 
 	// Dependencies are pushed before their importers, so module types can
@@ -420,6 +474,7 @@ export const mergeModuleLibraries = (libraries, overlay) => {
 		"libraryEnumInfo",
 		"libraryObjectTypes",
 		"libraryNamespaces",
+		"moduleAliasErrors",
 	]) {
 		merged[key] = { ...(libraries[key] ?? {}), ...(overlay[key] ?? {}) };
 	}

@@ -269,7 +269,8 @@ always matches the CLI version. Add `--verbose` to see the raw editor output.
   "platform": "arduino-nano",
   "enableCycleCollector": true,
   "core": ["@embedito95/gpio"],
-  "libraries": ["@embedito95/dht22"]
+  "libraries": ["@embedito95/dht22"],
+  "aliases": { "ui": "./src/ui" }
 }
 ```
 
@@ -282,10 +283,19 @@ always matches the CLI version. Add `--verbose` to see the raw editor output.
 | `enableCycleCollector` | `true` (default) or `false`. `true` compiles the reference-cycle collector; `false` drops it and real cycles may stay allocated. |
 | `core` | Package names of the core libraries installed for that platform. Boards list every core library except `@embedito95/console`; host targets list `@embedito95/type`, `@embedito95/console`, `@embedito95/time` and `@embedito95/async`. Maintained by the CLI. |
 | `libraries` | Package names of the libraries to install from the registry. Edit this to add or remove. |
+| `aliases` | Optional map `{ "name": "path" }` of module import aliases relative to the project root (for example `"ui": "./src/ui"`). Imports of `@name/...` resolve under that path. `./src` is always reachable through the default `@` alias (`@/display` and `@display` resolve to `src/display`) even without this field. An alias that resolves outside the project root is rejected. Package imports such as `@embedito95/gpio` and relative imports (`./`, `../`) are unaffected. |
 
 `core` and `libraries` are lists of package names, not versions: the library
 version is fixed by `embedito95Version`, so libraries are not versioned
 separately.
+
+If `config.json` is not valid JSON, the CLI stops with `config.json is not valid JSON`
+and the checker reports `error.invalidModuleAliasConfig` for imports that need an
+alias. The `aliases` field must be an object mapping alias names to paths; an array,
+string or other shape is rejected by the CLI with `Invalid "aliases" in config.json:
+expected an object mapping alias names to paths` and by the checker with
+`error.invalidModuleAliasConfig`. Aliases that normalize to the same name (for
+example `ui` and `@ui`) resolve to the last entry in the map.
 
 ## Toolchain version delegation
 

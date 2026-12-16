@@ -10,6 +10,7 @@ import {
 	CHARACTER_TYPES,
 	INTEGER_TYPES,
 	isNullableType,
+	isStringType,
 	TYPE_RANGES,
 } from "./types.js";
 
@@ -44,7 +45,10 @@ export const checkIdentifierArgument = (state, argument, param) => {
 const checkIdentifierCharacterArgument = (state, argument, param) => {
 	const argumentType = resolveIdentifierTypeAt(state, argument);
 
-	if (argumentType && argumentType !== param.type) {
+	const sameCharacterType =
+		argumentType === param.type ||
+		(isStringType(argumentType) && isStringType(param.type));
+	if (argumentType && !sameCharacterType) {
 		state.errors.push(
 			makeDiagnostic({
 				code: ERROR_CODE.argumentTypeMismatch,

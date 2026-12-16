@@ -1,4 +1,4 @@
-import { AST_NODE, ERROR_CODE } from "../constants.js";
+import { AST_NODE, DATA_TYPE, ERROR_CODE } from "../constants.js";
 import { makeDiagnostic } from "../errors.js";
 import { checkAllowedArgumentValue } from "./allowed-values.js";
 import {
@@ -26,6 +26,7 @@ import {
 	getNonNullableType,
 	isNullableType,
 	isNumericType,
+	isStringType,
 	splitUnionTypes,
 	TYPE_RANGES,
 	unwrapParenthesesAndCasts,
@@ -58,6 +59,9 @@ const resolveArrayArgumentType = (
 			resolveVariableTypeAt,
 			resolveExpressionType,
 		);
+		if (isStringType(objectType)) {
+			return DATA_TYPE.char;
+		}
 		return parseArrayElementType(objectType);
 	}
 	return resolveExpressionType?.(argument) ?? null;

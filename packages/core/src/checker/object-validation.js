@@ -26,6 +26,7 @@ import {
 	isNullableType,
 	isNullLiteralNode,
 	isNumericType,
+	isStringType,
 	splitUnionTypes,
 	TYPE_RANGES,
 } from "./types.js";
@@ -107,7 +108,7 @@ const classifyType = (type, objectTypes, enumTypes = null) => {
 	if (type === DATA_TYPE.char) {
 		return TYPE_CATEGORY.char;
 	}
-	if (type === DATA_TYPE.string) {
+	if (isStringType(type)) {
 		return TYPE_CATEGORY.string;
 	}
 	if (objectTypes?.[type]?.fields) {
@@ -166,6 +167,9 @@ export const isTypeAssignableTo = (
 		return true;
 	}
 	if (expectedType === actualType) {
+		return true;
+	}
+	if (isStringType(expectedType) && isStringType(actualType)) {
 		return true;
 	}
 	// A nullable source cannot be stored in a non-nullable destination without

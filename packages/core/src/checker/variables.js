@@ -1,8 +1,26 @@
-import { AST_NODE } from "../constants.js";
+import {
+	AST_NODE,
+	CONST_KIND,
+	DATA_TYPE,
+	FLASH_STRING_TYPE,
+	QUOTE_DOUBLE,
+} from "../constants.js";
 import { getDeclaration } from "./declaration-accessors.js";
 import { isBefore } from "./types.js";
 import { resolveInitializerType } from "./variable-initializers.js";
 import { SCOPE_NODE_TYPES, walk } from "./walk.js";
+
+const isTopLevelStatement = (ast, statement) => {
+	return Boolean(ast?.body?.includes(statement));
+};
+
+const isStringLiteralInitializer = (initializer) => {
+	return (
+		initializer?.type === AST_NODE.literal &&
+		typeof initializer.value === "string" &&
+		initializer.quote === QUOTE_DOUBLE
+	);
+};
 
 export const resolveVariableType = (
 	ast,
@@ -25,7 +43,7 @@ export const resolveVariableType = (
 		return annotation;
 	}
 
-	return resolveInitializerType(
+	const resolved = resolveInitializerType(
 		ast,
 		declaration.init,
 		statement.kind === "let",
@@ -37,6 +55,27 @@ export const resolveVariableType = (
 		resolveImportedFunction,
 		narrowingRegions,
 	);
+	// A module-level unannotated `const text = "..."` literal is emitted as a
+	// `core_string::FlashString` on flash-string platforms. Model that as its
+	// own read-only type so mutation is rejected and the LSP only offers the
+	// read-only surface. Only a literal initializer lives in flash: a call,
+	// expression or identifier (`readLine()`, `text.getSlice(...)`, `copy`) is
+	// a RAM-backed mutable String, as is any explicitly annotated `: string`.
+	if (
+		statement.kind === CONST_KIND &&
+		resolved === DATA_TYPE.string &&
+		isTopLevelStatement(ast, statement) &&
+		isStringLiteralInitializer(declaration.init)
+	) {
+		return FLASH_STRING_TYPE;
+	}
+	// Copying a FlashString (`const copy = text`) allocates a mutable
+	// RAM-backed String in codegen, so its inferred type is `string`, not the
+	// read-only flash type.
+	if (resolved === FLASH_STRING_TYPE) {
+		return DATA_TYPE.string;
+	}
+	return resolved;
 };
 
 const VARIABLE_SCOPE_NODE_TYPES = new Set([

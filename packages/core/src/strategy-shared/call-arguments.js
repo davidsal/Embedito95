@@ -1,7 +1,10 @@
 import {
 	getNonNullableType,
+	isFlashStringType,
 	isNullableType,
 	isNumericType,
+	isStringType,
+	parseArrayType,
 	rangeFitsWithin,
 	resolveOverloadSignature,
 	TYPE_RANGES,
@@ -9,9 +12,12 @@ import {
 import { INTEGER_TYPES } from "../checker/types.js";
 import { AST_NODE, DATA_TYPE, FLOAT_TYPES } from "../constants.js";
 import { isFloatType } from "./c-types.js";
-import { isFloatToIntegerCast } from "./cast.js";
+import { isFloatToIntegerCast, materializeFlashString } from "./cast.js";
 import { renderExpression } from "./expression.js";
-import { renderObjectLiteralForType } from "./object-literal-render.js";
+import {
+	renderObjectHandleLiteral,
+	renderObjectLiteralForType,
+} from "./object-literal-render.js";
 import { renderOptionalWrap, resolveOptionalEntry } from "./optional-value.js";
 import {
 	expressionDataType,
@@ -204,6 +210,29 @@ const needsArgumentCast = (
 	return !rangeFitsWithin(TYPE_RANGES[argumentType], TYPE_RANGES[paramType]);
 };
 
+const materializeFlashStringArgument = (
+	rendered,
+	argumentType,
+	paramType,
+	context,
+) => {
+	if (
+		!isFlashStringType(getNonNullableType(argumentType)) ||
+		!isStringType(getNonNullableType(paramType))
+	) {
+		return null;
+	}
+	const materialized = `${context.toCType(DATA_TYPE.string)}(${rendered})`;
+	if (isNullableType(paramType)) {
+		return renderOptionalWrap(
+			resolveOptionalEntry(paramType, context),
+			materialized,
+			context.float64Software,
+		);
+	}
+	return materialized;
+};
+
 const castArgument = (
 	rendered,
 	argument,
@@ -213,6 +242,15 @@ const castArgument = (
 	context,
 ) => {
 	const argumentType = resolveArgumentType(argument, context);
+	const materialized = materializeFlashStringArgument(
+		rendered,
+		argumentType,
+		paramType,
+		context,
+	);
+	if (materialized !== null) {
+		return materialized;
+	}
 	// A float flowing into an integer parameter is a truncation the generated
 	// C++ makes visible on every call, library or local, independently of the
 	// signature-driven casts.
@@ -245,6 +283,32 @@ const wrapObjectHandleArgument = (rendered, paramType, context) => {
 	);
 };
 
+// An array literal argument is contextually typed by the parameter's array
+// type. Render it recursively so nested arrays keep their element type and
+// FlashString leaves materialize into Strings at any depth.
+const renderArrayLiteralArgument = (node, arrayType, context, lines) => {
+	const elementType = parseArrayType(arrayType)?.elementType ?? null;
+	const elements = (node.elements ?? []).map((element) => {
+		if (
+			element?.type === AST_NODE.arrayLiteral &&
+			elementType &&
+			parseArrayType(elementType)
+		) {
+			return renderArrayLiteralArgument(element, elementType, context, lines);
+		}
+		const rendered =
+			renderObjectHandleLiteral(element, elementType, context, lines) ??
+			renderExpression(element, context, lines);
+		return materializeFlashString(
+			rendered,
+			elementType,
+			resolveArgumentType(element, context),
+			context.toCType,
+		);
+	});
+	return `{ ${elements.join(", ")} }`;
+};
+
 const renderArgument = (
 	argument,
 	index,
@@ -262,6 +326,9 @@ const renderArgument = (
 	const savedFloatContext = context.floatContext;
 	context.floatContext = resolveArgumentFloatContext(paramType);
 	const rendered =
+		(argument?.type === AST_NODE.arrayLiteral && parseArrayType(paramType)
+			? renderArrayLiteralArgument(argument, paramType, context, lines)
+			: null) ??
 		renderObjectLiteralForType(argument, paramType, context, lines) ??
 		renderExpression(argument, context, lines);
 	context.floatContext = savedFloatContext;
@@ -318,13 +385,18 @@ export const renderCallArguments = (
 	return args.join(", ");
 };
 
-export const renderMethodArguments = (node, context, lines) => {
+export const renderMethodArguments = (
+	node,
+	context,
+	lines,
+	paramTypes = null,
+) => {
 	return node.arguments
 		.map((argument, index) => {
 			return renderArgument(
 				argument,
 				index,
-				null,
+				paramTypes,
 				false,
 				false,
 				context,

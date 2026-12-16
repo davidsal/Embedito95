@@ -1,7 +1,7 @@
 {
 	"arduino-nano": {
 		"examples/arduino-nano/async-locals.test.e95": {
-			"flash": 8518,
+			"flash": 8532,
 			"ram": 246,
 			"flashMax": 30720,
 			"ramMax": 2048
@@ -31,7 +31,7 @@
 			"ramMax": 2048
 		},
 		"libraries/arduino-nano/dht22.test.e95": {
-			"flash": 7388,
+			"flash": 7396,
 			"ram": 406,
 			"flashMax": 30720,
 			"ramMax": 2048
@@ -43,7 +43,7 @@
 			"ramMax": 2048
 		},
 		"libraries/arduino-nano/max7219.test.e95": {
-			"flash": 6120,
+			"flash": 6174,
 			"ram": 231,
 			"flashMax": 30720,
 			"ramMax": 2048
@@ -61,13 +61,13 @@
 			"ramMax": 2048
 		},
 		"libraries/arduino-nano/ssd1306.test.e95": {
-			"flash": 11884,
+			"flash": 11964,
 			"ram": 479,
 			"flashMax": 30720,
 			"ramMax": 2048
 		},
 		"core/arduino-nano/anon-nested.test.e95": {
-			"flash": 5738,
+			"flash": 5748,
 			"ram": 400,
 			"flashMax": 30720,
 			"ramMax": 2048
@@ -91,14 +91,14 @@
 			"ramMax": 2048
 		},
 		"core/arduino-nano/array-alias.test.e95": {
-			"flash": 6744,
+			"flash": 6752,
 			"ram": 404,
 			"flashMax": 30720,
 			"ramMax": 2048
 		},
 		"core/arduino-nano/array-string.test.e95": {
-			"flash": 9886,
-			"ram": 502,
+			"flash": 9850,
+			"ram": 510,
 			"flashMax": 30720,
 			"ramMax": 2048
 		},
@@ -109,13 +109,13 @@
 			"ramMax": 2048
 		},
 		"core/arduino-nano/callback-reassign.test.e95": {
-			"flash": 5408,
+			"flash": 5424,
 			"ram": 396,
 			"flashMax": 30720,
 			"ramMax": 2048
 		},
 		"core/arduino-nano/closure-capture.test.e95": {
-			"flash": 6422,
+			"flash": 6434,
 			"ram": 404,
 			"flashMax": 30720,
 			"ramMax": 2048
@@ -127,13 +127,13 @@
 			"ramMax": 2048
 		},
 		"core/arduino-nano/closure-param.test.e95": {
-			"flash": 5540,
+			"flash": 5550,
 			"ram": 396,
 			"flashMax": 30720,
 			"ramMax": 2048
 		},
 		"core/arduino-nano/const-object.test.e95": {
-			"flash": 5370,
+			"flash": 5382,
 			"ram": 402,
 			"flashMax": 30720,
 			"ramMax": 2048
@@ -145,7 +145,7 @@
 			"ramMax": 2048
 		},
 		"core/arduino-nano/dht22-decode.test.e95": {
-			"flash": 5576,
+			"flash": 5584,
 			"ram": 392,
 			"flashMax": 30720,
 			"ramMax": 2048
@@ -169,7 +169,7 @@
 			"ramMax": 2048
 		},
 		"core/arduino-nano/function-parameter.test.e95": {
-			"flash": 5124,
+			"flash": 5076,
 			"ram": 392,
 			"flashMax": 30720,
 			"ramMax": 2048
@@ -181,7 +181,7 @@
 			"ramMax": 2048
 		},
 		"core/arduino-nano/i2c.test.e95": {
-			"flash": 8300,
+			"flash": 8456,
 			"ram": 447,
 			"flashMax": 30720,
 			"ramMax": 2048
@@ -193,7 +193,7 @@
 			"ramMax": 2048
 		},
 		"core/arduino-nano/inline-callback.test.e95": {
-			"flash": 5788,
+			"flash": 5720,
 			"ram": 404,
 			"flashMax": 30720,
 			"ramMax": 2048
@@ -211,7 +211,7 @@
 			"ramMax": 2048
 		},
 		"core/arduino-nano/keywords.test.e95": {
-			"flash": 5208,
+			"flash": 5216,
 			"ram": 400,
 			"flashMax": 30720,
 			"ramMax": 2048
@@ -229,97 +229,103 @@
 			"ramMax": 2048
 		},
 		"core/arduino-nano/nested-array.test.e95": {
-			"flash": 7630,
+			"flash": 7648,
 			"ram": 422,
 			"flashMax": 30720,
 			"ramMax": 2048
 		},
 		"core/arduino-nano/nested-object.test.e95": {
-			"flash": 7118,
+			"flash": 7080,
 			"ram": 416,
 			"flashMax": 30720,
 			"ramMax": 2048
 		},
 		"core/arduino-nano/nullable-truthiness.test.e95": {
-			"flash": 9908,
+			"flash": 9928,
 			"ram": 410,
 			"flashMax": 30720,
 			"ramMax": 2048
 		},
 		"core/arduino-nano/object-alias.test.e95": {
-			"flash": 5684,
+			"flash": 5694,
 			"ram": 404,
 			"flashMax": 30720,
 			"ramMax": 2048
 		},
 		"core/arduino-nano/object-array-field.test.e95": {
-			"flash": 8234,
+			"flash": 8248,
 			"ram": 436,
 			"flashMax": 30720,
 			"ramMax": 2048
 		},
 		"core/arduino-nano/object-factory.test.e95": {
-			"flash": 5410,
+			"flash": 5420,
 			"ram": 396,
 			"flashMax": 30720,
 			"ramMax": 2048
 		},
 		"core/arduino-nano/object-methods.test.e95": {
-			"flash": 5780,
+			"flash": 5790,
 			"ram": 414,
 			"flashMax": 30720,
 			"ramMax": 2048
 		},
 		"core/arduino-nano/objects.test.e95": {
-			"flash": 6886,
+			"flash": 6896,
 			"ram": 408,
 			"flashMax": 30720,
 			"ramMax": 2048
 		},
 		"core/arduino-nano/objeto-param.test.e95": {
-			"flash": 5900,
+			"flash": 5910,
 			"ram": 408,
 			"flashMax": 30720,
 			"ramMax": 2048
 		},
 		"core/arduino-nano/serial.test.e95": {
-			"flash": 22490,
+			"flash": 22764,
 			"ram": 412,
 			"flashMax": 30720,
 			"ramMax": 2048
 		},
 		"core/arduino-nano/serial-share.test.e95": {
-			"flash": 6748,
+			"flash": 6700,
 			"ram": 582,
 			"flashMax": 30720,
 			"ramMax": 2048
 		},
 		"core/arduino-nano/spi.test.e95": {
-			"flash": 6234,
+			"flash": 6306,
 			"ram": 231,
 			"flashMax": 30720,
 			"ramMax": 2048
 		},
 		"core/arduino-nano/string-alias.test.e95": {
-			"flash": 6908,
+			"flash": 6838,
 			"ram": 396,
 			"flashMax": 30720,
 			"ramMax": 2048
 		},
 		"core/arduino-nano/string-conversion.test.e95": {
-			"flash": 19254,
+			"flash": 19204,
 			"ram": 424,
 			"flashMax": 30720,
 			"ramMax": 2048
 		},
+		"core/arduino-nano/string-flash.test.e95": {
+			"flash": 9898,
+			"ram": 257,
+			"flashMax": 30720,
+			"ramMax": 2048
+		},
 		"core/arduino-nano/string-mutation.test.e95": {
-			"flash": 7752,
+			"flash": 7770,
 			"ram": 396,
 			"flashMax": 30720,
 			"ramMax": 2048
 		},
 		"core/arduino-nano/template-literal.test.e95": {
-			"flash": 17248,
+			"flash": 17250,
 			"ram": 404,
 			"flashMax": 30720,
 			"ramMax": 2048
@@ -337,7 +343,7 @@
 			"ramMax": 2048
 		},
 		"core/arduino-nano/type-signature-fields.test.e95": {
-			"flash": 5410,
+			"flash": 5422,
 			"ram": 400,
 			"flashMax": 30720,
 			"ramMax": 2048
@@ -345,7 +351,7 @@
 	},
 	"stm32-bluepill": {
 		"examples/stm32-bluepill/async-locals.test.e95": {
-			"flash": 13648,
+			"flash": 13656,
 			"ram": 2340,
 			"flashMax": 65536,
 			"ramMax": 20480
@@ -375,13 +381,13 @@
 			"ramMax": 20480
 		},
 		"libraries/stm32-bluepill/dht22.test.e95": {
-			"flash": 15040,
+			"flash": 15048,
 			"ram": 2364,
 			"flashMax": 65536,
 			"ramMax": 20480
 		},
 		"libraries/stm32-bluepill/max7219.test.e95": {
-			"flash": 12508,
+			"flash": 12520,
 			"ram": 2348,
 			"flashMax": 65536,
 			"ramMax": 20480
@@ -399,19 +405,19 @@
 			"ramMax": 20480
 		},
 		"libraries/stm32-bluepill/ssd1306.test.e95": {
-			"flash": 17944,
+			"flash": 17976,
 			"ram": 2396,
 			"flashMax": 65536,
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/anon-nested.test.e95": {
-			"flash": 12792,
+			"flash": 12800,
 			"ram": 2348,
 			"flashMax": 65536,
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/anon-shape.test.e95": {
-			"flash": 12884,
+			"flash": 12900,
 			"ram": 2348,
 			"flashMax": 65536,
 			"ramMax": 20480
@@ -429,14 +435,14 @@
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/array-alias.test.e95": {
-			"flash": 13252,
+			"flash": 13260,
 			"ram": 2364,
 			"flashMax": 65536,
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/array-string.test.e95": {
-			"flash": 15812,
-			"ram": 2492,
+			"flash": 15860,
+			"ram": 2508,
 			"flashMax": 65536,
 			"ramMax": 20480
 		},
@@ -447,13 +453,13 @@
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/callback-reassign.test.e95": {
-			"flash": 12564,
+			"flash": 12572,
 			"ram": 2356,
 			"flashMax": 65536,
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/closure-capture.test.e95": {
-			"flash": 13724,
+			"flash": 13736,
 			"ram": 2348,
 			"flashMax": 65536,
 			"ramMax": 20480
@@ -465,13 +471,13 @@
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/closure-param.test.e95": {
-			"flash": 12636,
+			"flash": 12644,
 			"ram": 2348,
 			"flashMax": 65536,
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/const-object.test.e95": {
-			"flash": 12508,
+			"flash": 12516,
 			"ram": 2364,
 			"flashMax": 65536,
 			"ramMax": 20480
@@ -483,7 +489,7 @@
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/dht22-decode.test.e95": {
-			"flash": 13948,
+			"flash": 13956,
 			"ram": 2348,
 			"flashMax": 65536,
 			"ramMax": 20480
@@ -507,7 +513,7 @@
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/function-parameter.test.e95": {
-			"flash": 12292,
+			"flash": 12300,
 			"ram": 2348,
 			"flashMax": 65536,
 			"ramMax": 20480
@@ -519,7 +525,7 @@
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/i2c.test.e95": {
-			"flash": 14200,
+			"flash": 14240,
 			"ram": 2356,
 			"flashMax": 65536,
 			"ramMax": 20480
@@ -531,7 +537,7 @@
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/inline-callback.test.e95": {
-			"flash": 12936,
+			"flash": 12952,
 			"ram": 2348,
 			"flashMax": 65536,
 			"ramMax": 20480
@@ -549,7 +555,7 @@
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/keywords.test.e95": {
-			"flash": 12484,
+			"flash": 12492,
 			"ram": 2348,
 			"flashMax": 65536,
 			"ramMax": 20480
@@ -567,97 +573,103 @@
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/nested-array.test.e95": {
-			"flash": 13768,
+			"flash": 13784,
 			"ram": 2388,
 			"flashMax": 65536,
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/nested-object.test.e95": {
-			"flash": 14032,
+			"flash": 14044,
 			"ram": 2348,
 			"flashMax": 65536,
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/nullable-truthiness.test.e95": {
-			"flash": 17364,
+			"flash": 17388,
 			"ram": 2364,
 			"flashMax": 65536,
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/object-alias.test.e95": {
-			"flash": 12756,
+			"flash": 12764,
 			"ram": 2348,
 			"flashMax": 65536,
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/object-array-field.test.e95": {
-			"flash": 14748,
+			"flash": 14760,
 			"ram": 2372,
 			"flashMax": 65536,
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/object-factory.test.e95": {
-			"flash": 12576,
+			"flash": 12584,
 			"ram": 2348,
 			"flashMax": 65536,
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/object-methods.test.e95": {
-			"flash": 12980,
+			"flash": 12988,
 			"ram": 2364,
 			"flashMax": 65536,
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/objects.test.e95": {
-			"flash": 13712,
+			"flash": 13720,
 			"ram": 2348,
 			"flashMax": 65536,
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/objeto-param.test.e95": {
-			"flash": 13040,
+			"flash": 13048,
 			"ram": 2348,
 			"flashMax": 65536,
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/serial.test.e95": {
-			"flash": 21372,
+			"flash": 21500,
 			"ram": 2372,
 			"flashMax": 65536,
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/serial-share.test.e95": {
-			"flash": 13452,
+			"flash": 13460,
 			"ram": 2384,
 			"flashMax": 65536,
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/spi.test.e95": {
-			"flash": 12660,
+			"flash": 12760,
 			"ram": 2348,
 			"flashMax": 65536,
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/string-alias.test.e95": {
-			"flash": 13388,
+			"flash": 13400,
 			"ram": 2348,
 			"flashMax": 65536,
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/string-conversion.test.e95": {
-			"flash": 18604,
+			"flash": 18636,
 			"ram": 2372,
 			"flashMax": 65536,
 			"ramMax": 20480
 		},
+		"core/stm32-bluepill/string-flash.test.e95": {
+			"flash": 15356,
+			"ram": 2360,
+			"flashMax": 65536,
+			"ramMax": 20480
+		},
 		"core/stm32-bluepill/string-mutation.test.e95": {
-			"flash": 14356,
+			"flash": 14368,
 			"ram": 2348,
 			"flashMax": 65536,
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/template-literal.test.e95": {
-			"flash": 16176,
+			"flash": 16184,
 			"ram": 2348,
 			"flashMax": 65536,
 			"ramMax": 20480
@@ -675,7 +687,7 @@
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/type-signature-fields.test.e95": {
-			"flash": 12512,
+			"flash": 12520,
 			"ram": 2348,
 			"flashMax": 65536,
 			"ramMax": 20480

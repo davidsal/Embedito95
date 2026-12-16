@@ -20,6 +20,7 @@ import {
 	CHARACTER_TYPES,
 	getNonNullableType,
 	INTEGER_TYPES,
+	isStringType,
 	TYPE_RANGES,
 } from "./types.js";
 
@@ -267,10 +268,7 @@ const checkLiteralCharacterArgument = (state, argument, param) => {
 				location: argument.loc,
 			}),
 		);
-	} else if (
-		argument.quote === QUOTE_DOUBLE &&
-		param.type !== DATA_TYPE.string
-	) {
+	} else if (argument.quote === QUOTE_DOUBLE && !isStringType(param.type)) {
 		state.errors.push(
 			makeDiagnostic({
 				code: ERROR_CODE.argumentTypeMismatch,

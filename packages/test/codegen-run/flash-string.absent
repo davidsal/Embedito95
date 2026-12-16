@@ -1,0 +1,3 @@
+# The scenario must exercise the module-const flash literal, not a heap String:
+# the translation unit must keep `text` as `_E95_FLASH_STRING` storage.
+core_string::String text

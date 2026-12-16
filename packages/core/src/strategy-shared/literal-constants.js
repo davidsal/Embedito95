@@ -14,8 +14,11 @@ import {
 	CONST_KIND,
 	DATA_TYPE,
 	DATA_TYPE_TO_C_TYPE,
+	FLASH_STRING_TYPE,
+	QUOTE_DOUBLE,
 } from "../constants.js";
 import { optionalName, resolveLiteralCType } from "./c-types.js";
+import { materializeFlashString } from "./cast.js";
 import { renderExpression } from "./expression.js";
 import { formatFloat32Value, formatFloat64Literal } from "./float-format.js";
 import { renderDecodedFunctionPointer } from "./function-pointer.js";
@@ -95,16 +98,27 @@ export const extractLiteralConstants = (
 				? (importedConstantTypes.get(initializer.name) ?? null)
 				: null;
 		const effectiveType = resolvedType ?? importedType;
+		const annotationType = declaration.id?.typeAnnotation?.type ?? null;
+		const normalizedType =
+			effectiveType === FLASH_STRING_TYPE ? DATA_TYPE.string : effectiveType;
+		const initializerFlashString =
+			initializer?.type === AST_NODE.identifier &&
+			importedConstantTypes.get(initializer.name) === FLASH_STRING_TYPE;
 
 		if (
 			initializer?.type === AST_NODE.arrayLiteral ||
-			parseArrayType(declaration?.id?.typeAnnotation?.type)
+			parseArrayType(annotationType)
 		) {
 			continue;
 		}
 
 		let raw = null;
 		let value = null;
+		let renderedExpression = false;
+		const stringLiteral =
+			initializer?.type === AST_NODE.literal &&
+			typeof initializer.value === "string" &&
+			initializer.quote === QUOTE_DOUBLE;
 
 		if (initializer?.type === AST_NODE.literal) {
 			raw = initializer.raw;
@@ -142,6 +156,7 @@ export const extractLiteralConstants = (
 							)
 						: renderExpression(initializer, renderContext, []);
 				raw = renderedObject;
+				renderedExpression = true;
 			} else {
 				continue;
 			}
@@ -155,9 +170,14 @@ export const extractLiteralConstants = (
 			value,
 			kind: statement.kind,
 			line: statement.loc?.start?.line,
+			annotated: Boolean(annotationType),
+			flashString:
+				statement.kind === CONST_KIND && !annotationType && stringLiteral,
+			initializerFlashString,
+			renderedExpression,
 			type:
-				declaration.id?.typeAnnotation?.type ??
-				effectiveType ??
+				annotationType ??
+				normalizedType ??
 				(initializer?.type === AST_NODE.literal
 					? statement.kind === CONST_KIND &&
 						typeof initializer.value === "number" &&
@@ -304,11 +324,26 @@ export const renderLiteralConstant = (
 	}
 
 	if (constantCType === "core_string::String") {
+		// A runtime expression (call, identifier, slice, …) is already C++ and
+		// must be assigned directly; stringifying it would use the expression
+		// text as literal contents. Only an unannotated top-level string
+		// literal lowers to a flash-stored FlashString.
+		if (constant.renderedExpression) {
+			const initializer = materializeFlashString(
+				constant.raw,
+				constant.type,
+				constant.initializerFlashString ? FLASH_STRING_TYPE : null,
+				renderContext?.toCType,
+			);
+			return `core_string::String ${constant.name} = ${initializer};`;
+		}
 		const rendered = JSON.stringify(decodeEscapes(constant.raw));
-		if (flashStrings) {
+		if (flashStrings && constant.flashString) {
 			return `_E95_FLASH_STRING(${constant.name}, ${rendered});`;
 		}
-		return `const core_string::String ${constant.name} = core_string::String(${rendered});`;
+		const constPrefix =
+			constant.annotated || !constant.flashString ? "" : "const ";
+		return `${constPrefix}core_string::String ${constant.name} = core_string::String(${rendered});`;
 	}
 
 	const raw = resolveConstantRaw(
@@ -332,6 +367,7 @@ export const renderLiteralConstant = (
 export const renderLiteralConstantDeclaration = (
 	constant,
 	wordCType,
+	flashStrings,
 	userTypeNames,
 	importNamespaces = null,
 	objectTypeNames = null,
@@ -367,6 +403,12 @@ export const renderLiteralConstantDeclaration = (
 		userTypeNames,
 		importNamespaces,
 	);
+	if (
+		constantCType === "core_string::String" &&
+		(!constant.flashString || !flashStrings)
+	) {
+		return `extern core_string::String ${constant.name};`;
+	}
 	if (
 		constantCType === "char" ||
 		constantCType === "core_string::String" ||

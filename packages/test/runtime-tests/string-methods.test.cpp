@@ -77,10 +77,67 @@ static void scenarioGetCharacterReadsAndBounds() {
 	CHECK(text.getCharacter(4) == 'o');
 	CHECK(text.getCharacter(5) == '\0');
 	CHECK(text.getCharacter(100) == '\0');
+	CHECK(text.charAt(0) == 'h');
+	CHECK(text.charAt(4) == 'o');
+	CHECK(text.charAt(5) == '\0');
+	CHECK(text.charAt(100) == '\0');
 	String empty;
 	CHECK(empty.getCharacter(0) == '\0');
 	String nullText = String::null();
 	CHECK(nullText.getCharacter(0) == '\0');
+}
+
+static_assert(
+	sizeof(core_string::FlashString) == sizeof(_E95_FLASH_STRING_TYPE),
+	"FlashString layout must stay a single flash handle");
+static_assert(
+	sizeof(core_string::FlashString) == sizeof(const char *),
+	"FlashString must not add storage beyond its handle");
+
+static void scenarioFlashStringReadOnlyAccess() {
+	const core_string::FlashString flash = { "Embedito95" };
+	CHECK(flash.length() == 10);
+	CHECK(flash.charAt(0) == 'E');
+	CHECK(flash.charAt(4) == 'd');
+	CHECK(flash.charAt(5) == 'i');
+	CHECK(flash.charAt(9) == '5');
+	CHECK(flash[0] == 'E');
+	CHECK(flash[9] == '5');
+	CHECK(flash.charAt(10) == '\0');
+	CHECK(flash[10] == '\0');
+	CHECK(flash.getCharacter(0) == 'E');
+	CHECK(flash.getCharacter(9) == '5');
+	CHECK(flash.getCharacter(10) == '\0');
+	CHECK(flash.length() == 10);
+	// Out-of-range reads are bounded: they stop at the terminator and return
+	// '\0' instead of reading past the literal.
+	CHECK(flash.charAt(11) == '\0');
+	CHECK(flash.charAt(65535) == '\0');
+	CHECK(flash[11] == '\0');
+	CHECK(flash[65535] == '\0');
+	CHECK(flash.getCharacter(11) == '\0');
+	CHECK(flash.getCharacter(65535) == '\0');
+	const core_string::FlashString shortText = { "abc" };
+	CHECK(shortText.length() == 3);
+	CHECK(shortText.charAt(0) == 'a');
+	CHECK(shortText.charAt(3) == '\0');
+	CHECK(shortText.charAt(4) == '\0');
+	CHECK(shortText.charAt(65535) == '\0');
+	CHECK(shortText[3] == '\0');
+	CHECK(shortText[4] == '\0');
+	CHECK(shortText[65535] == '\0');
+	CHECK(shortText.getCharacter(4) == '\0');
+	CHECK(shortText.getCharacter(65535) == '\0');
+	const core_string::FlashString empty = { "" };
+	CHECK(empty.length() == 0);
+	CHECK(empty.charAt(0) == '\0');
+	CHECK(empty[0] == '\0');
+	CHECK(empty.charAt(1) == '\0');
+	CHECK(empty[65535] == '\0');
+	const core_string::FlashString &flashReference = flash;
+	CHECK(flashReference.length() == 10);
+	CHECK(flashReference[1] == 'm');
+	CHECK(flashReference[2] == 'b');
 }
 
 static void scenarioGetSliceClampsAndRejectsInvertedRanges() {
@@ -200,6 +257,7 @@ static void scenarioReadMethodsNeverDetachSharedStorage() {
 
 int main() {
 	scenarioGetCharacterReadsAndBounds();
+	scenarioFlashStringReadOnlyAccess();
 	scenarioGetSliceClampsAndRejectsInvertedRanges();
 	scenarioFindTextFromAndBounds();
 	scenarioFindLastTextFromAndBounds();

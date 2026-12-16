@@ -73,15 +73,19 @@ function assigned to `const`.
 
 ## Imports
 
-Imports are named and always come from a package or a relative module:
+Imports are named and come from a package, a relative module, or a module alias:
 
 ```e95
 import { Pin, setDigital, HIGH } from '@embedito95/gpio'
 import { delay as delayMillis, getMillis as millis } from '@embedito95/time'
+import { display } from '@/display'
+import { readPanel } from '@panel'
 ```
 
 - Only named imports (`{ ... }`); there are no default or namespace imports.
 - `as` renames a binding for the current file.
+- `@/name` and `@name` resolve to `src/name` by default, so modules under `src/` need no configuration. Add `"aliases": { "name": "./path" }` to `config.json` to point other aliases at project paths; an alias that escapes the project root is rejected, and a malformed `aliases` field or invalid `config.json` is reported as `error.invalidModuleAliasConfig` for imports that need an alias.
+- `@embedito95/...` names a package and is never treated as a project alias.
 - A module declares its public API with `export`.
 
 ## Topics

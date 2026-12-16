@@ -26,7 +26,11 @@ import {
 	resolveNegationType,
 	resolveWordDataType,
 } from "./type-resolution.js";
-import { COMPARISON_OPERATORS, LOGICAL_OPERATORS } from "./types.js";
+import {
+	COMPARISON_OPERATORS,
+	isStringType,
+	LOGICAL_OPERATORS,
+} from "./types.js";
 
 export const resolveMethodCallReturnType = (
 	receiverType,
@@ -46,8 +50,9 @@ export const resolveMethodCallReturnType = (
 	if (arrayMethod) {
 		return arrayMethod.returnType;
 	}
-	const stringMethod =
-		receiverType === DATA_TYPE.string ? resolveStringMethod(methodName) : null;
+	const stringMethod = isStringType(receiverType)
+		? resolveStringMethod(methodName, receiverType)
+		: null;
 	return stringMethod ? stringMethod.returnType : null;
 };
 
@@ -191,6 +196,9 @@ export const resolveReceiverType = (
 			objectTypes,
 			receiverOptions,
 		);
+		if (isStringType(baseType)) {
+			return DATA_TYPE.char;
+		}
 		const arrayType = baseType ? parseArrayType(baseType) : null;
 		return arrayType ? arrayType.elementType : null;
 	}
@@ -422,7 +430,11 @@ export const resolveExpressionType = (
 		return node.object?.type === AST_NODE.identifier ? UNRESOLVED_TYPE : null;
 	}
 	if (node.type === AST_NODE.indexExpression) {
-		return parseArrayElementType(resolveExpressionChild(node.object, context));
+		const objectType = resolveExpressionChild(node.object, context);
+		if (isStringType(objectType)) {
+			return DATA_TYPE.char;
+		}
+		return parseArrayElementType(objectType);
 	}
 	if (node.type === AST_NODE.arrayLiteral) {
 		const elementType = inferArrayElementType(

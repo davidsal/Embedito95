@@ -1,0 +1,57 @@
+import { Pin, PinMode, setMode, setAnalog } from '@embedito95/gpio'
+import { sleep } from '@embedito95/async'
+
+// Per-tick allocation regression scenario: `text` is a module-level string
+// const, so it lowers to `core_string::FlashString` (the literal lives in
+// flash) instead of a heap `String`. Each tick walks that flash literal in
+// read-only mode with `length()`, `operator[]`, `charAt()` and `getCharacter()`
+// and emits the selected byte; all three read paths must agree on every byte
+// of "Embedito95 ". The `.alloc` sidecar asserts 0 malloc/realloc/free calls
+// per tick after warmup, proving no String is materialised per iteration.
+const TEXT_PIN = Pin.3
+const TICK_INTERVAL = 10
+const text = "Embedito95 "
+
+const readFromIndex = (index: u16): u8 => {
+    return text[index] as u8
+}
+
+const readFromCharAt = (index: u16): u8 => {
+    return text.charAt(index) as u8
+}
+
+const readFromGetCharacter = (index: u16): u8 => {
+    return text.getCharacter(index) as u8
+}
+
+const animateText = async () => {
+    let offset = 0
+
+    while (true) {
+        const textLength = text.length()
+        const fromIndex = readFromIndex(offset)
+        const fromCharAt = readFromCharAt(offset)
+        const fromGetCharacter = readFromGetCharacter(offset)
+        const output: u8 = fromIndex == fromCharAt && fromIndex == fromGetCharacter ? fromIndex : 0
+
+        setAnalog(TEXT_PIN, output)
+        offset = offset + 1
+
+        if (offset >= textLength) {
+            offset = 0
+        }
+
+        await sleep(TICK_INTERVAL)
+    }
+}
+
+const setup = () => {
+    setMode(TEXT_PIN, PinMode.OUTPUT)
+}
+
+const main = () => {
+    setup()
+    animateText()
+}
+
+main()

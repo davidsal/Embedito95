@@ -26,6 +26,7 @@ import {
 	COMPARISON_OPERATORS,
 	isNullableType,
 	isNumericType,
+	isStringType,
 	LOGICAL_OPERATORS,
 	NULL_TYPE,
 } from "./types.js";
@@ -196,9 +197,11 @@ export const resolveCheckExpressionType = (context, node) => {
 		return resolveMemberExpressionType(context, node);
 	}
 	if (node.type === AST_NODE.indexExpression) {
-		return parseArrayElementType(
-			resolveCheckExpressionType(context, node.object),
-		);
+		const objectType = resolveCheckExpressionType(context, node.object);
+		if (isStringType(objectType)) {
+			return DATA_TYPE.char;
+		}
+		return parseArrayElementType(objectType);
 	}
 	if (node.type === AST_NODE.callExpression) {
 		return resolveCallExpressionType(context, node);
@@ -335,7 +338,8 @@ export const checkComparisonTypeMismatch = (
 	const charLikeMismatch =
 		CHARACTER_TYPES.has(leftType) &&
 		CHARACTER_TYPES.has(rightType) &&
-		leftType !== rightType;
+		leftType !== rightType &&
+		!(isStringType(leftType) && isStringType(rightType));
 
 	if (
 		isEnum ||

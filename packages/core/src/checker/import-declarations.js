@@ -20,6 +20,18 @@ export const checkImportStatement = (state, statement) => {
 		seen.add(effectiveName);
 	}
 
+	const moduleAliasError = state.moduleAliasErrors?.[statement.source];
+	if (moduleAliasError) {
+		state.errors.push(
+			makeDiagnostic({
+				code: moduleAliasError.code,
+				params: moduleAliasError.params,
+				location: statement.loc,
+			}),
+		);
+		return;
+	}
+
 	const libraryExportNames = state.libraryExports[statement.source];
 	const isLibraryKnown = state.knownLibraries.has(statement.source);
 

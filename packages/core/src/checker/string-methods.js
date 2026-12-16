@@ -1,4 +1,4 @@
-import { DATA_TYPE } from "../constants.js";
+import { DATA_TYPE, FLASH_STRING_TYPE } from "../constants.js";
 
 // Array return types of the conversion surface. `Array<T>` methods resolve
 // through the shared array table once a caller chains on these values.
@@ -17,9 +17,16 @@ export const STRING_METHODS = {
 	push: {
 		returnType: DATA_TYPE.void,
 		params: [{ name: "value", type: DATA_TYPE.char }],
+		mutator: true,
 	},
-	pop: { returnType: DATA_TYPE.void, params: [] },
+	pop: { returnType: DATA_TYPE.void, params: [], mutator: true },
 	getCharacter: {
+		returnType: DATA_TYPE.char,
+		params: [{ name: "index", type: DATA_TYPE.u16 }],
+	},
+	// Alias of getCharacter for the read-only byte surface: both `String` and
+	// `FlashString` expose it, so a flash literal can be read without copying.
+	charAt: {
 		returnType: DATA_TYPE.char,
 		params: [{ name: "index", type: DATA_TYPE.u16 }],
 	},
@@ -68,10 +75,12 @@ export const STRING_METHODS = {
 			{ name: "index", type: DATA_TYPE.u16 },
 			{ name: "value", type: DATA_TYPE.char },
 		],
+		mutator: true,
 	},
 	appendText: {
 		returnType: DATA_TYPE.void,
 		params: [{ name: "other", type: DATA_TYPE.string }],
+		mutator: true,
 	},
 	replaceText: {
 		returnType: DATA_TYPE.boolean,
@@ -79,6 +88,7 @@ export const STRING_METHODS = {
 			{ name: "search", type: DATA_TYPE.string },
 			{ name: "replacement", type: DATA_TYPE.string },
 		],
+		mutator: true,
 	},
 	removeRange: {
 		returnType: DATA_TYPE.void,
@@ -86,10 +96,11 @@ export const STRING_METHODS = {
 			{ name: "start", type: DATA_TYPE.u16 },
 			{ name: "end", type: DATA_TYPE.u16 },
 		],
+		mutator: true,
 	},
-	trimWhitespace: { returnType: DATA_TYPE.void, params: [] },
-	toUpperCase: { returnType: DATA_TYPE.void, params: [] },
-	toLowerCase: { returnType: DATA_TYPE.void, params: [] },
+	trimWhitespace: { returnType: DATA_TYPE.void, params: [], mutator: true },
+	toUpperCase: { returnType: DATA_TYPE.void, params: [], mutator: true },
+	toLowerCase: { returnType: DATA_TYPE.void, params: [], mutator: true },
 	// Numeric conversion and buffer copies. The parsers are hand-written and
 	// locale-independent, so they return the same values on every platform. A
 	// parse that finds no number returns zero; `parseInteger` saturates at the
@@ -106,11 +117,37 @@ export const STRING_METHODS = {
 	reserveCapacity: {
 		returnType: DATA_TYPE.void,
 		params: [{ name: "minimumCapacity", type: DATA_TYPE.u16 }],
+		mutator: true,
 	},
 };
 
-export const resolveStringMethod = (methodName) => {
-	const method = STRING_METHODS[methodName];
+// The read-only surface exposed by a module-level `const text = "..."` flash
+// literal (`core_string::FlashString`). Only the accessors implemented by
+// FlashString are available: every mutator and every method that would need a
+// RAM-backed String is rejected by the checker and hidden from the LSP.
+export const FLASH_STRING_METHODS = {
+	length: STRING_METHODS.length,
+	getCharacter: STRING_METHODS.getCharacter,
+	charAt: STRING_METHODS.charAt,
+};
+
+// Methods that write to the receiver's storage (including capacity). Derived
+// from the `mutator` flag in the single method table so the diagnostic surface
+// and codegen cannot drift; calling one on a FlashString gets the dedicated
+// read-only diagnostic instead of a generic "not a method" one.
+export const STRING_MUTATOR_METHODS = new Set(
+	Object.entries(STRING_METHODS)
+		.filter(([, method]) => method.mutator === true)
+		.map(([name]) => name),
+);
+
+export const resolveStringMethod = (
+	methodName,
+	receiverType = DATA_TYPE.string,
+) => {
+	const methods =
+		receiverType === FLASH_STRING_TYPE ? FLASH_STRING_METHODS : STRING_METHODS;
+	const method = methods[methodName];
 	if (!method) {
 		return null;
 	}

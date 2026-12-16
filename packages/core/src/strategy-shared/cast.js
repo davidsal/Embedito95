@@ -1,6 +1,8 @@
 import {
 	getNonNullableType,
+	isFlashStringType,
 	isNumericType,
+	isStringType,
 	rangeFitsWithin,
 	TYPE_RANGES,
 } from "../checker/index.js";
@@ -43,6 +45,35 @@ const needsNumericCast = (valueType, targetType) => {
 	);
 };
 
+// A FlashString is not a String in C++: passing it where a `string` is
+// expected needs one explicit `core_string::String(...)` materialization to
+// avoid relying on a converting constructor (or an invalid chained
+// conversion in C++11 assignments/returns/arguments).
+export const needsFlashStringMaterialization = (targetType, sourceType) => {
+	if (!targetType || !sourceType) {
+		return false;
+	}
+	return (
+		isFlashStringType(getNonNullableType(sourceType)) &&
+		isStringType(getNonNullableType(targetType))
+	);
+};
+
+export const materializeFlashString = (
+	rendered,
+	targetType,
+	sourceType,
+	toCType = null,
+) => {
+	if (!rendered || !needsFlashStringMaterialization(targetType, sourceType)) {
+		return rendered;
+	}
+	const ctype = toCType
+		? toCType(DATA_TYPE.string)
+		: dataTypeToCType(DATA_TYPE.string, "");
+	return `${ctype}(${rendered})`;
+};
+
 export const storageCast = (
 	rendered,
 	targetType,
@@ -52,6 +83,15 @@ export const storageCast = (
 ) => {
 	if (!targetType || !rendered) {
 		return rendered;
+	}
+	const materialized = materializeFlashString(
+		rendered,
+		targetType,
+		rhsType,
+		toCType,
+	);
+	if (materialized !== rendered) {
+		return materialized;
 	}
 	if (needsNumericCast(rhsType, targetType)) {
 		return `(${toCType ? toCType(targetType) : dataTypeToCType(targetType, wordCType)})(${rendered})`;

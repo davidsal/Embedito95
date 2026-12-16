@@ -8,6 +8,7 @@ import {
 	CHARACTER_TYPES,
 	getNonNullableType,
 	INTEGER_TYPES,
+	isStringType,
 	rangeFitsWithin,
 	TYPE_RANGES,
 } from "./types.js";
@@ -21,9 +22,9 @@ export const literalMatchesType = (node, type) => {
 			return type === DATA_TYPE.char;
 		}
 		if (node.quote === QUOTE_DOUBLE) {
-			return type === DATA_TYPE.string;
+			return isStringType(type);
 		}
-		return type === DATA_TYPE.string || node.value.length === 1;
+		return isStringType(type) || node.value.length === 1;
 	}
 	if (FLOAT_TYPES.has(type)) {
 		return typeof node.value === "number";
@@ -41,6 +42,9 @@ export const literalMatchesType = (node, type) => {
 export const identifierMatchesType = (argumentType, type) => {
 	const nonNullableType = getNonNullableType(argumentType);
 	if (CHARACTER_TYPES.has(type)) {
+		if (isStringType(type)) {
+			return isStringType(nonNullableType);
+		}
 		return nonNullableType === type;
 	}
 	if (FLOAT_TYPES.has(type)) {

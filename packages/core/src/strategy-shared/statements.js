@@ -3,10 +3,12 @@ import {
 	getNonNullableType,
 	isNullableType,
 	isNullLiteralNode,
+	parseArrayType,
 } from "../checker/index.js";
 import { AST_NODE, DATA_TYPE } from "../constants.js";
 import { renderAssignmentExpression } from "./assignment-render.js";
 import { isFloatType } from "./c-types.js";
+import { materializeFlashString } from "./cast.js";
 import { renderCondition } from "./condition-render.js";
 import {
 	renderExpressionStatement,
@@ -16,6 +18,7 @@ import {
 import { renderExpression } from "./expression.js";
 import { renderParameterDeclaration } from "./function-pointer.js";
 import {
+	renderArrayFieldValue,
 	renderObjectHandleLiteral,
 	renderObjectLiteralForType,
 } from "./object-literal-render.js";
@@ -131,8 +134,26 @@ const renderReturnedAnonymousObject = (
 	// that type has storage fields: an anonymous shape OR a named object type.
 	// Rendering it plain would emit the raw property list, so nullable/array
 	// fields and optional+nullable collapsing (`return { data: [1, 2, 3] }`)
-	// would produce invalid C++ or a silent null.
-	return renderObjectLiteralForType(argument, returnType, context, lines);
+	// would produce invalid C++ or a silent null. A returned array literal is
+	// likewise built against its declared array type so nested arrays and
+	// FlashString leaves render recursively.
+	const renderedObject = renderObjectLiteralForType(
+		argument,
+		returnType,
+		context,
+		lines,
+	);
+	if (renderedObject !== null) {
+		return renderedObject;
+	}
+	const nonNullReturnType = getNonNullableType(returnType);
+	if (
+		argument?.type === AST_NODE.arrayLiteral &&
+		parseArrayType(nonNullReturnType)
+	) {
+		return renderArrayFieldValue(argument, nonNullReturnType, context, lines);
+	}
+	return null;
 };
 
 const renderReturnStatement = (node, context, lines) => {
@@ -181,8 +202,14 @@ const renderReturnStatementBody = (node, context, lines) => {
 		const renderedValue =
 			renderObjectHandleLiteral(argument, nonNullType, context, lines) ??
 			rendered;
+		const materializedValue = materializeFlashString(
+			renderedValue,
+			nonNullType,
+			argumentType,
+			context.toCType,
+		);
 		lines.push(
-			`return ${renderOptionalWrap(entry, renderedValue, context.float64Software)};`,
+			`return ${renderOptionalWrap(entry, materializedValue, context.float64Software)};`,
 		);
 		return;
 	}
@@ -198,7 +225,25 @@ const renderReturnStatementBody = (node, context, lines) => {
 		);
 		return;
 	}
-	lines.push(`return ${rendered};`);
+	const argumentType = expressionDataType(
+		argument,
+		context.resolveNameType,
+		context.ast,
+		undefined,
+		context.resolveCallType,
+		context.wordSize,
+		makeThisFieldResolver(context),
+		context.narrowingRegions,
+		makeThisMethodResolver(context),
+		context.objectTypes,
+	);
+	const materialized = materializeFlashString(
+		rendered,
+		returnType,
+		argumentType,
+		context.toCType,
+	);
+	lines.push(`return ${materialized};`);
 };
 
 const renderStatementList = (statements, context, lines) => {

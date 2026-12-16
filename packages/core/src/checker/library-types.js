@@ -1,4 +1,5 @@
 import { AST_NODE } from "../constants.js";
+import { isLocalModuleSource } from "../project/module-aliases.js";
 import { getImportEffectiveName } from "./imports.js";
 import { resolveDefinitionReturnType } from "./overloads.js";
 
@@ -151,10 +152,7 @@ export const buildImportedValueTypes = (
 		if (statement.type !== AST_NODE.importDeclaration) {
 			continue;
 		}
-		if (
-			!statement.source.startsWith("./") &&
-			!statement.source.startsWith("../")
-		) {
+		if (!isLocalModuleSource(statement.source)) {
 			continue;
 		}
 		const sourceTypes = libraryTypes?.[statement.source];
