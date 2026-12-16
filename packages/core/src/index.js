@@ -1,6 +1,7 @@
 export {
 	ARRAY_METHODS,
 	ASYNC_TASK_TYPE_NAME,
+	BINDING_NAMESPACE,
 	buildLibraryFunctionDefinitions,
 	buildLibraryFunctionReturnTypes,
 	check,
@@ -14,6 +15,7 @@ export {
 	collectObjectLiteralTypes,
 	collectUserFunctionReturnTypes,
 	collectVariableTypes,
+	collectVisibleBindings,
 	createAsyncTaskType,
 	createNarrowedTypeResolver,
 	decodeObjectShape,
@@ -55,6 +57,7 @@ export {
 	resolveSignatureReturnType,
 	resolveStringMethod,
 	resolveVariableType,
+	resolveVisibleBinding,
 	resolveWordDataType,
 	STRING_METHODS,
 	stripTypeArguments,

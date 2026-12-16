@@ -210,8 +210,24 @@ const resolveSingleStatementHover = (statement, context) => {
 	return NOT_HANDLED;
 };
 
+const getCandidateStatements = (context) => {
+	if (context.resolvedBinding) {
+		if (
+			context.resolvedBinding.kind === "type" ||
+			context.resolvedBinding.kind === "enum"
+		) {
+			return [context.resolvedBinding.statement];
+		}
+		const isTopLevelVariable =
+			context.resolvedBinding.kind === "variable" &&
+			context.syntaxTree.body.includes(context.resolvedBinding.statement);
+		return isTopLevelVariable ? [context.resolvedBinding.statement] : [];
+	}
+	return context.syntaxTree.body;
+};
+
 export const resolveStatementDeclarationHover = (context) => {
-	for (const statement of context.syntaxTree.body) {
+	for (const statement of getCandidateStatements(context)) {
 		const result = resolveSingleStatementHover(statement, context);
 
 		if (result !== NOT_HANDLED) {
@@ -262,7 +278,7 @@ const resolveVariableTypeAndValue = (declaration, context) => {
 };
 
 export const resolveResolvedVariableHover = (context) => {
-	for (const statement of context.syntaxTree.body) {
+	for (const statement of getCandidateStatements(context)) {
 		if (statement.type !== AST_NODE.variableDeclaration) {
 			continue;
 		}

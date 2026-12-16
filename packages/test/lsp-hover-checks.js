@@ -1,6 +1,13 @@
 // The LSP package has no importable public entry point (`src/index.js` starts
 // the language server), so the checks import the hover internals directly.
-import { existsSync, readFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -143,6 +150,7 @@ const ASYNC_TASK_SOURCE = [
 	"}",
 	"const task: AsyncTask<i8> = getNumberAsync()",
 	"task.value",
+	"task.completed",
 	"const readTask = async (): AsyncTask => {",
 	"    return 1",
 	"}",
@@ -250,7 +258,7 @@ const ASYNC_TASK_COMPLETION_SOURCE = [
 	"const task: AsyncTask<i8> = getNumberAsync()",
 	"task.",
 ].join("\n");
-const ASYNC_TASK_COMPLETION_LABELS = "value";
+const ASYNC_TASK_COMPLETION_LABELS = "completed,value";
 const SSD1306_DOCUMENT_URI = pathToFileURL(
 	join(
 		REPOSITORY_ROOT,
@@ -1005,7 +1013,7 @@ const checkAsyncTaskCompletions = async () => {
 		character: "task.".length,
 	});
 	return expectEqual(
-		"LSP completions on an AsyncTask variable list the value field",
+		"LSP completions on an AsyncTask variable list the completed and value fields",
 		labels,
 		ASYNC_TASK_COMPLETION_LABELS,
 	);
@@ -1946,12 +1954,23 @@ const checkAsyncTaskVariableHover = async () => {
 };
 
 const checkAsyncTaskFieldHover = async () => {
-	const hover = await hoverAsyncTaskAt("task.value", "task.".length);
-	return expectEqual(
-		"LSP hover of the AsyncTask value field shows the task payload type",
-		hover,
-		"```e95\nvalue: i8\n```",
+	const valueHover = await hoverAsyncTaskAt("task.value", "task.".length);
+	const completedHover = await hoverAsyncTaskAt(
+		"task.completed",
+		"task.".length,
 	);
+	return [
+		expectEqual(
+			"LSP hover of the AsyncTask value field shows the task payload type",
+			valueHover,
+			"```e95\nvalue: i8\n```",
+		),
+		expectEqual(
+			"LSP hover of the AsyncTask completed field shows boolean",
+			completedHover,
+			"```e95\ncompleted: boolean\n```",
+		),
+	];
 };
 
 const checkAsyncAnnotatedFunctionHover = async () => {
@@ -2545,6 +2564,556 @@ const checkImplicitReceiverHoverIsEmpty = async () => {
 	];
 };
 
+const NARROWED_OBJECT_HOVER_SOURCE = [
+	"type Reading = {",
+	"    getValue: () => i8",
+	"    value: i8",
+	"}",
+	"const inspect = (reading: Reading | null): void => {",
+	"    if (reading != null) {",
+	"        const inside = reading.getValue()",
+	"    }",
+	"    const outside = reading.getValue()",
+	"}",
+].join("\n");
+
+const checkNarrowedMemberHover = async () => {
+	const insideHover = await hoverInDocument(
+		DOCUMENT_URI,
+		NARROWED_OBJECT_HOVER_SOURCE,
+		findPosition(
+			NARROWED_OBJECT_HOVER_SOURCE,
+			"const inside = reading.getValue",
+			"const inside = reading.".length,
+		),
+	);
+	const outsideHover = await hoverInDocument(
+		DOCUMENT_URI,
+		NARROWED_OBJECT_HOVER_SOURCE,
+		findPosition(
+			NARROWED_OBJECT_HOVER_SOURCE,
+			"const outside = reading.getValue",
+			"const outside = reading.".length,
+		),
+	);
+	return [
+		expectEqual(
+			"LSP hover narrows a nullable member inside a null check",
+			insideHover,
+			"```e95\ngetValue: () => i8\n```",
+		),
+		expectEqual(
+			"LSP hover outside a null check exposes no nullable member",
+			outsideHover,
+			null,
+		),
+	];
+};
+
+const DEFAULT_PARAMETER_HOVER_SOURCE = [
+	"const scale = (factor: i8 = 2): i8 => {",
+	"    return factor",
+	"}",
+	"const result = scale()",
+].join("\n");
+const TYPED_METHOD_MEMBER_HOVER_SOURCE = [
+	"type Counter = {",
+	"    add: (amount: i8, step: u8) => void",
+	"}",
+].join("\n");
+
+const checkUnifiedParameterFormattingHover = async () => {
+	const functionHover = await hoverInDocument(
+		DOCUMENT_URI,
+		DEFAULT_PARAMETER_HOVER_SOURCE,
+		findPosition(
+			DEFAULT_PARAMETER_HOVER_SOURCE,
+			"const scale",
+			"const ".length,
+		),
+	);
+	const methodHover = await hoverInDocument(
+		DOCUMENT_URI,
+		TYPED_METHOD_MEMBER_HOVER_SOURCE,
+		findPosition(TYPED_METHOD_MEMBER_HOVER_SOURCE, "add: (", "    ".length),
+	);
+	return [
+		expectEqual(
+			"LSP function hover formats optional default parameters consistently",
+			functionHover,
+			"```e95\nconst scale: (factor?: i8 = 2) => i8\n```",
+		),
+		expectEqual(
+			"LSP object method hover formats typed parameters consistently",
+			methodHover,
+			"```e95\nadd: (amount: i8, step: u8) => void\n```",
+		),
+	];
+};
+
+const LEXICAL_SHADOW_HOVER_SOURCE = [
+	"/** Outer. */",
+	"const persona: i8 = 1",
+	"const main = () => {",
+	"    /** Inner. */",
+	'    const persona: string = "x"',
+	"    if (true) {",
+	"        /** Deep. */",
+	"        const persona: boolean = false",
+	"        useDeep(persona)",
+	"    }",
+	"    useMid(persona)",
+	"}",
+	"useOuter(persona)",
+].join("\n");
+
+const checkLexicalShadowingHover = async () => {
+	const deepHover = await hoverInDocument(
+		DOCUMENT_URI,
+		LEXICAL_SHADOW_HOVER_SOURCE,
+		findPosition(
+			LEXICAL_SHADOW_HOVER_SOURCE,
+			"useDeep(persona)",
+			"useDeep(".length,
+		),
+	);
+	const midHover = await hoverInDocument(
+		DOCUMENT_URI,
+		LEXICAL_SHADOW_HOVER_SOURCE,
+		findPosition(
+			LEXICAL_SHADOW_HOVER_SOURCE,
+			"useMid(persona)",
+			"useMid(".length,
+		),
+	);
+	const outerHover = await hoverInDocument(
+		DOCUMENT_URI,
+		LEXICAL_SHADOW_HOVER_SOURCE,
+		findPosition(
+			LEXICAL_SHADOW_HOVER_SOURCE,
+			"useOuter(persona)",
+			"useOuter(".length,
+		),
+	);
+	return [
+		expectEqual(
+			"LSP hover resolves a nested block local over an outer local",
+			deepHover,
+			"```e95\nconst persona: boolean = false\n```\n\nDeep.",
+		),
+		expectEqual(
+			"LSP hover resolves a function local over a module const",
+			midHover,
+			'```e95\nconst persona: string = "x"\n```\n\nInner.',
+		),
+		expectEqual(
+			"LSP hover resolves a module const outside shadowing scopes",
+			outerHover,
+			"```e95\nconst persona: i8 = 1\n```\n\nOuter.",
+		),
+	];
+};
+
+const FUNCTION_SHADOW_HOVER_SOURCE = [
+	"const choose = (value: i8): i8 => {",
+	"    return value",
+	"}",
+	"const main = () => {",
+	"    const choose = (value: string): string => {",
+	"        return value",
+	"    }",
+	"    const alias = choose",
+	'    return choose("x")',
+	"}",
+].join("\n");
+
+const NON_CALLABLE_SHADOW_HOVER_SOURCE = [
+	"const choose = (value: i8): i8 => {",
+	"    return value",
+	"}",
+	"const main = () => {",
+	'    const choose: string = "x"',
+	"    const result = choose(1)",
+	"    return result",
+	"}",
+].join("\n");
+
+const PARAMETER_SHADOW_HOVER_SOURCE = [
+	"const scope = (persona: u8) => {",
+	"    if (true) {",
+	"        const persona: f32 = 1.0",
+	"        use(persona)",
+	"    }",
+	"    use(persona)",
+	"}",
+].join("\n");
+
+const checkLexicalFunctionShadowingHover = async () => {
+	const aliasHover = await hoverInDocument(
+		DOCUMENT_URI,
+		FUNCTION_SHADOW_HOVER_SOURCE,
+		findPosition(
+			FUNCTION_SHADOW_HOVER_SOURCE,
+			"const alias = choose",
+			"const ".length,
+		),
+	);
+	const callHover = await hoverInDocument(
+		DOCUMENT_URI,
+		FUNCTION_SHADOW_HOVER_SOURCE,
+		findPosition(
+			FUNCTION_SHADOW_HOVER_SOURCE,
+			'return choose("x")',
+			"return ".length,
+		),
+	);
+	const nonCallableHover = await hoverInDocument(
+		DOCUMENT_URI,
+		NON_CALLABLE_SHADOW_HOVER_SOURCE,
+		findPosition(
+			NON_CALLABLE_SHADOW_HOVER_SOURCE,
+			"const result = choose(1)",
+			"const ".length,
+		),
+	);
+	return [
+		expectEqual(
+			"LSP hover of an alias to a shadowed local function shows the local signature",
+			aliasHover,
+			"```e95\nconst alias: (value: string) => string\n```",
+		),
+		expectEqual(
+			"LSP hover of a call to a shadowed local function shows the local signature",
+			callHover,
+			"```e95\nchoose: (value: string) => string\n```",
+		),
+		expectEqual(
+			"LSP hover of a call to a non-callable local binding shadowing a function shows no type",
+			nonCallableHover,
+			null,
+		),
+	];
+};
+
+const LIBRARY_PARAMETER_SHADOW_HOVER_SOURCE = [
+	"import { bitMask } from '@embedito95/math'",
+	"const read = (bitMask: string): string => {",
+	"    return bitMask",
+	"}",
+].join("\n");
+
+const RECOMMENDATION_MODULE_SOURCE = [
+	"export const helper = (value: i8): i8 => {",
+	"    return value",
+	"}",
+	"export const bitMask = (value: string): string => {",
+	"    return value",
+	"}",
+].join("\n");
+const RECOMMENDATION_ENTRY_SHADOW_PARAMETER_SOURCE = [
+	'import { helper } from "./mod"',
+	"const read = (helper: string): string => {",
+	"    return helper",
+	"}",
+].join("\n");
+const RECOMMENDATION_ENTRY_SHADOW_IMPORT_SOURCE = [
+	'import { bitMask } from "./mod"',
+	'const result = bitMask("x")',
+].join("\n");
+const HOVER_SHADOW_TEMP_DIRECTORY_PREFIX = "embedito95-lsp-hover-shadow-";
+
+const checkRecommendationShadowHover = async () => {
+	const libraryParameterHover = await hoverInDocument(
+		MATH_DOCUMENT_URI,
+		LIBRARY_PARAMETER_SHADOW_HOVER_SOURCE,
+		findPosition(
+			LIBRARY_PARAMETER_SHADOW_HOVER_SOURCE,
+			"return bitMask",
+			"return ".length,
+		),
+	);
+	const projectDirectory = mkdtempSync(
+		join(tmpdir(), HOVER_SHADOW_TEMP_DIRECTORY_PREFIX),
+	);
+	try {
+		const modulePath = join(projectDirectory, "mod.e95");
+		const shadowParameterPath = join(projectDirectory, "shadow_param.e95");
+		const shadowImportPath = join(projectDirectory, "shadow_import.e95");
+		writeFileSync(modulePath, RECOMMENDATION_MODULE_SOURCE, "utf8");
+		writeFileSync(
+			shadowParameterPath,
+			RECOMMENDATION_ENTRY_SHADOW_PARAMETER_SOURCE,
+			"utf8",
+		);
+		writeFileSync(
+			shadowImportPath,
+			RECOMMENDATION_ENTRY_SHADOW_IMPORT_SOURCE,
+			"utf8",
+		);
+		const moduleParameterHover = await hoverInDocument(
+			pathToFileURL(shadowParameterPath).href,
+			RECOMMENDATION_ENTRY_SHADOW_PARAMETER_SOURCE,
+			findPosition(
+				RECOMMENDATION_ENTRY_SHADOW_PARAMETER_SOURCE,
+				"return helper",
+				"return ".length,
+			),
+		);
+		const importShadowHover = await hoverInDocument(
+			pathToFileURL(shadowImportPath).href,
+			RECOMMENDATION_ENTRY_SHADOW_IMPORT_SOURCE,
+			findPosition(
+				RECOMMENDATION_ENTRY_SHADOW_IMPORT_SOURCE,
+				'bitMask("x")',
+				0,
+			),
+		);
+		return [
+			expectEqual(
+				"LSP hover of a parameter shadowing a library function shows the parameter type",
+				libraryParameterHover,
+				"```e95\nbitMask: string\n```",
+			),
+			expectEqual(
+				"LSP hover of a parameter shadowing a local module function shows the parameter type",
+				moduleParameterHover,
+				"```e95\nhelper: string\n```",
+			),
+			expectEqual(
+				"LSP hover of an import shadowing a library function shows the imported signature",
+				importShadowHover,
+				"```e95\nconst bitMask(value: string): string\n```",
+			),
+		];
+	} finally {
+		rmSync(projectDirectory, { recursive: true, force: true });
+	}
+};
+
+const checkParameterShadowingHover = async () => {
+	const innerHover = await hoverInDocument(
+		DOCUMENT_URI,
+		PARAMETER_SHADOW_HOVER_SOURCE,
+		findPosition(
+			PARAMETER_SHADOW_HOVER_SOURCE,
+			"        use(persona)",
+			"        use(".length,
+		),
+	);
+	const outerHover = await hoverInDocument(
+		DOCUMENT_URI,
+		PARAMETER_SHADOW_HOVER_SOURCE,
+		findPosition(
+			PARAMETER_SHADOW_HOVER_SOURCE,
+			"    }\n    use(persona)",
+			"    }\n    use(".length,
+		),
+	);
+	return [
+		expectEqual(
+			"LSP hover resolves a block local over a shadowed parameter",
+			innerHover,
+			"```e95\nconst persona: f32 = 1\n```",
+		),
+		expectEqual(
+			"LSP hover returns to the outer parameter after the shadowing block",
+			outerHover,
+			"```e95\npersona: u8\n```",
+		),
+	];
+};
+
+const IMPORTED_ENUM_SHADOW_HOVER_SOURCE = [
+	'import { Pin } from "@embedito95/gpio"',
+	"const main = () => {",
+	"    const Pin = 1",
+	"    const pin: Pin = 1",
+	"    return pin",
+	"}",
+].join("\n");
+
+const LOCAL_TYPE_SHADOW_HOVER_SOURCE = [
+	"const main = () => {",
+	"    type Persona = { name: string }",
+	"    const Persona = 1",
+	'    const item: Persona = { name: "x" }',
+	"    return item",
+	"}",
+].join("\n");
+
+const MODULE_TYPE_SHADOW_HOVER_SOURCE = [
+	"type Persona = { name: string }",
+	"const main = () => {",
+	"    const Persona = 1",
+	'    const item: Persona = { name: "x" }',
+	"    return item",
+	"}",
+].join("\n");
+
+const checkTypeReferenceHover = async () => {
+	const importedEnumHover = await hoverInDocument(
+		MATH_DOCUMENT_URI,
+		IMPORTED_ENUM_SHADOW_HOVER_SOURCE,
+		findPosition(
+			IMPORTED_ENUM_SHADOW_HOVER_SOURCE,
+			"    const pin: Pin = 1",
+			"    const pin: ".length,
+		),
+	);
+	const localTypeHover = await hoverInDocument(
+		DOCUMENT_URI,
+		LOCAL_TYPE_SHADOW_HOVER_SOURCE,
+		findPosition(
+			LOCAL_TYPE_SHADOW_HOVER_SOURCE,
+			"    const item: Persona",
+			"    const item: ".length,
+		),
+	);
+	const moduleTypeHover = await hoverInDocument(
+		DOCUMENT_URI,
+		MODULE_TYPE_SHADOW_HOVER_SOURCE,
+		findPosition(
+			MODULE_TYPE_SHADOW_HOVER_SOURCE,
+			"    const item: Persona",
+			"    const item: ".length,
+		),
+	);
+	return [
+		expectEqual(
+			"LSP hover of an imported enum annotation resolves the enum over a local value homonym",
+			importedEnumHover,
+			"```e95\nenum Pin\n```\n\nAvailable pins",
+		),
+		expectEqual(
+			"LSP hover of a local type annotation resolves the type over a local value homonym",
+			localTypeHover,
+			"```e95\ntype Persona = {\n    name: string\n}\n```",
+		),
+		expectEqual(
+			"LSP hover of a module type annotation resolves the type over a local value homonym",
+			moduleTypeHover,
+			"```e95\ntype Persona = {\n    name: string\n}\n```",
+		),
+	];
+};
+
+const OWN_TYPE_REFERENCE_HOVER_SOURCE = [
+	"type Persona = { name: string }",
+	"type Wrapper = { owner?: Persona, tags: Persona[] }",
+	"type Box<T = null> = { value: T }",
+	"const list: Persona[] = []",
+	"const task: AsyncTask<Persona> = null",
+	"const nested: AsyncTask<Persona[]> = null",
+	"const maybe: Persona | null = null",
+	"const read = (p: Persona): Persona[] => { return [] }",
+	"const callback: (item: Persona) => Persona = null",
+	"const main = () => {",
+	"    const Persona = 1",
+	"    const shadowList: Persona[] = []",
+	"    return shadowList",
+	"}",
+].join("\n");
+
+const OWN_TYPE_REFERENCE_HOVER_EXPECTED =
+	"```e95\ntype Persona = {\n    name: string\n}\n```";
+
+const checkOwnTypeReferenceHover = async () => {
+	const lines = OWN_TYPE_REFERENCE_HOVER_SOURCE.split("\n");
+	const cases = [
+		{
+			label: "LSP hover of an own type in an optional object field",
+			line: 1,
+			text: "owner?: Persona",
+			cursorText: "Persona",
+			expected: "```e95\nowner: Persona | null\n```",
+		},
+		{
+			label: "LSP hover of an own type in an array object field",
+			line: 1,
+			text: "tags: Persona[]",
+			cursorText: "Persona",
+			expected: "```e95\ntags: Persona[]\n```",
+		},
+		{
+			label: "LSP hover of an own type in an array annotation",
+			line: 3,
+			text: "const list: Persona[]",
+			cursorText: "Persona",
+		},
+		{
+			label: "LSP hover of an own type in a generic argument",
+			line: 4,
+			text: "const task: AsyncTask<Persona>",
+			cursorText: "Persona",
+		},
+		{
+			label: "LSP hover of an own type in a nested generic array",
+			line: 5,
+			text: "const nested: AsyncTask<Persona[]>",
+			cursorText: "Persona",
+		},
+		{
+			label: "LSP hover of an own type in a nullable union",
+			line: 6,
+			text: "const maybe: Persona | null",
+			cursorText: "Persona",
+		},
+		{
+			label: "LSP hover of an own type in a function parameter",
+			line: 7,
+			text: "const read = (p: Persona)",
+			cursorText: "Persona",
+		},
+		{
+			label: "LSP hover of an own type in a function return array",
+			line: 7,
+			text: "): Persona[] =>",
+			cursorText: "Persona",
+		},
+		{
+			label: "LSP hover of an own type in a function type parameter",
+			line: 8,
+			text: "callback: (item: Persona)",
+			cursorText: "Persona",
+		},
+		{
+			label: "LSP hover of an own type in a function type return",
+			line: 8,
+			text: ") => Persona = null",
+			cursorText: "Persona",
+		},
+		{
+			label:
+				"LSP hover of an own type in an array annotation with a shadowing local value",
+			line: 11,
+			text: "const shadowList: Persona[]",
+			cursorText: "Persona",
+		},
+	];
+	const results = [];
+	for (const testCase of cases) {
+		const sourceLine = lines[testCase.line];
+		const segmentStart = sourceLine.indexOf(testCase.text);
+		const position = {
+			line: testCase.line,
+			character: segmentStart + testCase.text.indexOf(testCase.cursorText) + 1,
+		};
+		const hover = await hoverInDocument(
+			DOCUMENT_URI,
+			OWN_TYPE_REFERENCE_HOVER_SOURCE,
+			position,
+		);
+		results.push(
+			expectEqual(
+				testCase.label,
+				hover,
+				testCase.expected ?? OWN_TYPE_REFERENCE_HOVER_EXPECTED,
+			),
+		);
+	}
+	return results;
+};
+
 export const runLspHoverChecks = async () => {
 	return [
 		await checkLocalClosureHover(),
@@ -2593,6 +3162,14 @@ export const runLspHoverChecks = async () => {
 		await checkCastReceiverCompletions(),
 		await checkIndexedArrayFalsePositiveCompletions(),
 		await checkAsyncTaskCompletions(),
+		...(await checkNarrowedMemberHover()),
+		...(await checkUnifiedParameterFormattingHover()),
+		...(await checkLexicalShadowingHover()),
+		...(await checkLexicalFunctionShadowingHover()),
+		...(await checkParameterShadowingHover()),
+		...(await checkTypeReferenceHover()),
+		...(await checkOwnTypeReferenceHover()),
+		...(await checkRecommendationShadowHover()),
 		await checkLibraryFieldCompletions(),
 		checkStringMethodNestedDiagnostics(),
 		checkStringMethodArgumentTypeDiagnostics(),
@@ -2617,7 +3194,7 @@ export const runLspHoverChecks = async () => {
 		...(await checkAwaitArgumentCastHover()),
 		await checkAsyncFunctionHover(),
 		await checkAsyncTaskVariableHover(),
-		await checkAsyncTaskFieldHover(),
+		...(await checkAsyncTaskFieldHover()),
 		await checkAsyncAnnotatedFunctionHover(),
 		await checkAsyncTaskAnnotatedFunctionHover(),
 		checkAsyncTaskAssignmentDiagnostic(),

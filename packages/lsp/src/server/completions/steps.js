@@ -1,10 +1,12 @@
 import {
 	ARRAY_METHODS,
 	AST_NODE,
+	DATA_TYPE,
 	decodeObjectShape,
 	FLASH_STRING_METHODS,
 	isAsyncTaskType,
 	isFlashStringType,
+	isNullableType,
 	isObjectShapeType,
 	isStringType,
 	parseArrayType,
@@ -13,8 +15,12 @@ import {
 	STRING_METHODS,
 	unwrapAsyncTaskType,
 } from "embedito95-core";
-import { formatMethodParameterList } from "../hover/formatting.js";
+import {
+	formatFieldType,
+	formatFunctionSignature,
+} from "../shared/formatting.js";
 import { getImportSpecifiers, getLibraryName } from "../shared/libraries.js";
+import { getTrailingIdentifier } from "../shared/patterns.js";
 import { findEnclosingObjectType } from "./ast.js";
 import { buildAutoImportEdits } from "./auto-import.js";
 import { findDotReceiver } from "./receivers.js";
@@ -38,13 +44,7 @@ const FIELD_COMPLETION_KIND = 6;
 const ENUM_MEMBER_COMPLETION_KIND = 21;
 const DEFAULT_ENUM_MEMBER_DETAIL = "pin";
 const ASYNC_TASK_VALUE_FIELD = "value";
-
-const formatFunctionSignature = (parameters, returnType) => {
-	const parameterNames = (parameters ?? [])
-		.map((parameter) => parameter.name)
-		.join(", ");
-	return `(${parameterNames}) => ${returnType ?? "void"}`;
-};
+const ASYNC_TASK_COMPLETED_FIELD = "completed";
 
 const buildMemberCompletionItems = (members, prefix) => {
 	const filtered = prefix
@@ -63,7 +63,7 @@ const buildMemberCompletionItems = (members, prefix) => {
 		return {
 			label: member.name,
 			kind: FIELD_COMPLETION_KIND,
-			detail: member.returnType ?? "unknown",
+			detail: formatFieldType(member.returnType, member.optional),
 		};
 	});
 };
@@ -95,7 +95,10 @@ export const resolveImportExportsCompletions = (context) => {
 			kind: exportItem.kind === "function" ? 3 : 21,
 			detail:
 				exportItem.kind === "function"
-					? formatFunctionSignature(exportItem.params, exportItem.returnType)
+					? formatFunctionSignature(
+							exportItem.params,
+							exportItem.returnType ?? "void",
+						)
 					: (exportItem.type ?? "unknown"),
 		}));
 };
@@ -138,9 +141,7 @@ export const resolveObjectLiteralMemberCompletions = (context) => {
 		return NOT_HANDLED;
 	}
 
-	const objectPrefix = beforeCursor
-		.match(/[a-zA-Z_$][a-zA-Z0-9_$]*$/)?.[0]
-		?.toLowerCase();
+	const objectPrefix = getTrailingIdentifier(beforeCursor)?.toLowerCase();
 
 	return buildMemberCompletionItems(members, objectPrefix);
 };
@@ -254,23 +255,31 @@ const buildArrayMethodCompletionItems = (elementType, prefix) => {
 		return {
 			label: name,
 			kind: METHOD_COMPLETION_KIND,
-			detail: `(${formatMethodParameterList(method.params)}) => ${method.returnType}`,
+			detail: formatFunctionSignature(method.params, method.returnType),
 		};
 	});
 };
 
-const buildAsyncTaskValueCompletionItems = (typeName, prefix) => {
-	if (prefix && !ASYNC_TASK_VALUE_FIELD.startsWith(prefix)) {
-		return null;
-	}
-
-	return [
+const buildAsyncTaskFieldCompletionItems = (typeName, prefix) => {
+	const items = [
+		{
+			label: ASYNC_TASK_COMPLETED_FIELD,
+			kind: FIELD_COMPLETION_KIND,
+			detail: DATA_TYPE.boolean,
+		},
 		{
 			label: ASYNC_TASK_VALUE_FIELD,
 			kind: FIELD_COMPLETION_KIND,
 			detail: unwrapAsyncTaskType(typeName),
 		},
 	];
+	const filtered = prefix
+		? items.filter((item) => {
+				return item.label.startsWith(prefix);
+			})
+		: items;
+
+	return filtered.length > 0 ? filtered : null;
 };
 
 // A receiver type can be a NAMED object (`objectTypes[name]`) or an ANONYMOUS
@@ -278,6 +287,9 @@ const buildAsyncTaskValueCompletionItems = (typeName, prefix) => {
 // the same field surface, so the anonymous shape is decoded with the same
 // parser hover uses and wrapped as a type info for `getObjectTypeMembers`.
 const resolveObjectTypeInfo = (typeName, objectTypes) => {
+	if (isNullableType(typeName)) {
+		return null;
+	}
 	if (isObjectShapeType(typeName)) {
 		return { fields: decodeObjectShape(typeName) ?? {} };
 	}
@@ -331,7 +343,7 @@ const buildReceiverMemberCompletionItems = (
 	}
 
 	if (isAsyncTaskType(objectTypeName)) {
-		return buildAsyncTaskValueCompletionItems(objectTypeName, prefix);
+		return buildAsyncTaskFieldCompletionItems(objectTypeName, prefix);
 	}
 
 	return buildObjectMemberCompletionItems(objectTypeName, prefix, objectTypes);

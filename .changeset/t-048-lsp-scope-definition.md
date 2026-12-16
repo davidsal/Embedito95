@@ -1,0 +1,6 @@
+---
+"embedito95-core": patch
+"embedito95-cli": patch
+---
+
+Scope-aware LSP completions and go-to-definition. Completions filter user declarations and parameters by the cursor's lexical scope and deduplicate shadowed names; the language server now answers `textDocument/definition` for locals, constants, parameters, imports, shadowed names, functions, aliases and local modules, resolving imports to the library declaration when its source is available. Go-to-definition also resolves `type` and `enum` references in annotations (parameters, returns, object fields, arrays, nullable unions and generic arguments) and `Enum.Member` owners, keeping type and value namespaces separate so a local value never hides a module type; hover resolves the innermost lexical binding (including shadowed functions and parameters) and exposes `AsyncTask.completed`. Completions handle array literal receivers, multiline receivers and template interpolations, unify signature details across methods and library exports, and preserve optional `| null` details; hover applies nullable narrowing. Project diagnostics report a malformed `config.json` globally (even without aliased imports) with the same message as core/CLI, and module alias containment uses `realpath` to reject symlink escapes outside the project root while allowing internal symlinks.

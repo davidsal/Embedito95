@@ -3,6 +3,7 @@ import {
 	DEFAULT_WORD_SIZE,
 	ERROR_CODE,
 	formatDiagnosticMessage,
+	makeDiagnostic,
 	parse,
 	resolvePlatformTypes,
 	SEVERITY,
@@ -95,6 +96,23 @@ const emitWithDimmed = (source, error, diagnostics, skipFirstError = false) => {
 	}
 };
 
+const PROJECT_CONFIG_ERROR_LOCATION = {
+	start: { line: 1, column: 1 },
+	end: { line: 1, column: 1 },
+};
+
+const buildConfigDiagnostic = (libraries) => {
+	const aliasConfigError = libraries.aliasConfigError;
+	if (!aliasConfigError) {
+		return null;
+	}
+	return makeDiagnostic({
+		code: aliasConfigError.code,
+		params: aliasConfigError.params,
+		location: PROJECT_CONFIG_ERROR_LOCATION,
+	});
+};
+
 const isEntryGlobalError = (diagnostic) => {
 	return ENTRY_GLOBAL_ERROR_CODES.has(diagnostic.code);
 };
@@ -143,9 +161,17 @@ export const computeDiagnostics = (
 		wordSize: platform?.specs?.wordSize ?? DEFAULT_WORD_SIZE,
 		platformTypes: resolvePlatformTypes(platform),
 	});
+	const configDiagnostic = buildConfigDiagnostic(libraries);
+	const combinedErrors =
+		configDiagnostic &&
+		!checkErrors.some((error) => {
+			return error.code === ERROR_CODE.invalidModuleAliasConfig;
+		})
+			? [configDiagnostic, ...checkErrors]
+			: checkErrors;
 
 	diagnostics.push(
-		...checkErrors
+		...combinedErrors
 			.filter(
 				(diagnostic) =>
 					(diagnostic.severity ?? SEVERITY.error) !== SEVERITY.error,
@@ -154,7 +180,7 @@ export const computeDiagnostics = (
 			.filter((diagnostic) => diagnostic !== null),
 	);
 
-	const checkErrorsOnly = checkErrors.filter(
+	const checkErrorsOnly = combinedErrors.filter(
 		(e) => (e.severity ?? SEVERITY.error) === SEVERITY.error,
 	);
 

@@ -1,6 +1,7 @@
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+	BINDING_NAMESPACE,
 	collectImportAliases,
 	collectImportOrigins,
 	collectNullNarrowing,
@@ -8,6 +9,7 @@ import {
 	parse,
 	resolveLiteralDataType,
 	resolveReceiverType,
+	resolveVisibleBinding,
 	tokenize,
 } from "embedito95-core";
 import { formatDocComment, getDocComment } from "../shared/doc-comments.js";
@@ -16,6 +18,7 @@ import {
 	loadProjectLibraryExports,
 } from "../shared/libraries.js";
 import { buildProjectTypeInference } from "../shared/type-inference.js";
+import { findTypeReferenceAt } from "../shared/type-references.js";
 import {
 	findIdentifierAt,
 	findLiteralAt,
@@ -134,12 +137,14 @@ const buildContext = (requestParameters, document) => {
 
 const enrichHoverContext = (context, document) => {
 	context.allExports = loadProjectLibraryExports(document.uri);
+	context.narrowingRegions = collectNullNarrowing(context.syntaxTree);
 	const inference = buildProjectTypeInference({
 		syntaxTree: context.syntaxTree,
 		allExports: context.allExports,
 		importAliases: context.importAliases,
 		importOrigins: context.importOrigins,
 		platform: context.hoverPlatform,
+		narrowingRegions: context.narrowingRegions,
 	});
 	context.hoverWordSize = inference.wordSize;
 	context.wordType = inference.wordType;
@@ -147,7 +152,6 @@ const enrichHoverContext = (context, document) => {
 	context.variableTypes = inference.variableTypes;
 	context.resolveCallType = inference.resolveCallType;
 	context.resolveNameType = inference.resolveNameType;
-	context.narrowingRegions = collectNullNarrowing(context.syntaxTree);
 };
 
 const collectContextCastWarnings = (context) => {
@@ -178,12 +182,69 @@ const resolveMemberObjectType = (context, memberReceiver) => {
 	);
 };
 
+const resolveValueOrTypeBinding = (syntaxTree, name, location) => {
+	const valueBinding = resolveVisibleBinding(
+		syntaxTree,
+		name,
+		location,
+		BINDING_NAMESPACE.value,
+	);
+	if (valueBinding) {
+		return valueBinding;
+	}
+	return resolveVisibleBinding(
+		syntaxTree,
+		name,
+		location,
+		BINDING_NAMESPACE.type,
+	);
+};
+
+const resolveTypeReferenceBinding = (context) => {
+	const typeReference = context.typeReference;
+	if (!typeReference) {
+		return null;
+	}
+	return resolveVisibleBinding(
+		context.syntaxTree,
+		typeReference.name,
+		typeReference.loc,
+		BINDING_NAMESPACE.type,
+	);
+};
+
+const resolveContextBinding = (context) => {
+	if (context.isTypeReference) {
+		return resolveTypeReferenceBinding(context);
+	}
+	if (!context.identifier || context.identifier.memberExpression) {
+		return null;
+	}
+	const binding = resolveValueOrTypeBinding(
+		context.syntaxTree,
+		context.name,
+		context.identifier.loc,
+	);
+	// Imported names keep their library/member hover path; only local and
+	// parameter bindings need the lexical declaration override here.
+	if (!binding || binding.kind === "import") {
+		return null;
+	}
+	return binding;
+};
+
 const resolveNamedHover = (context) => {
+	const typeReference = context.identifier
+		? null
+		: findTypeReferenceAt(context.syntaxTree, context.line, context.column);
+	context.typeReference = typeReference;
 	context.name = context.identifier
 		? context.identifier.name
-		: (findTypeNameAt(context.syntaxTree, context.line, context.column) ??
+		: (typeReference?.name ??
+			findTypeNameAt(context.syntaxTree, context.line, context.column) ??
 			null);
 	context.isTypeReference = !context.identifier && context.name !== null;
+	context.resolvedBinding = resolveContextBinding(context);
 	const memberExpression = context.identifier?.memberExpression ?? null;
 	const memberReceiver = memberExpression?.object ?? null;
 

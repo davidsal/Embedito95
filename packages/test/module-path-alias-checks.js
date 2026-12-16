@@ -9,6 +9,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -444,6 +445,86 @@ const captureBuildFailure = async (projectDirectory, entryFile) => {
 	}
 };
 
+const SYMLINK_UNAVAILABLE_CODES = new Set([
+	"EPERM",
+	"EACCES",
+	"ENOSYS",
+	"EOPNOTSUPP",
+	"EINVAL",
+	"EROFS",
+]);
+
+const createSymlinkForCheck = (target, linkPath) => {
+	try {
+		symlinkSync(target, linkPath, "dir");
+		return null;
+	} catch (error) {
+		if (error?.code && SYMLINK_UNAVAILABLE_CODES.has(error.code)) {
+			return error;
+		}
+		throw error;
+	}
+};
+
+const checkSymlinkAliasContainment = (temporaryDirectory, projectDirectory) => {
+	const outsideDirectory = join(temporaryDirectory, "outside-module");
+	mkdirSync(outsideDirectory, { recursive: true });
+	writeSource(outsideDirectory, "item.e95", "export const item = () => {}");
+	const internalTarget = join(projectDirectory, "src", "link-target");
+	mkdirSync(internalTarget, { recursive: true });
+	writeSource(internalTarget, "item.e95", "export const item = () => {}");
+	const escapedLinkPath = join(projectDirectory, "escaped-link");
+	const internalLinkPath = join(projectDirectory, "src", "alias-link");
+	const symlinkFailure =
+		createSymlinkForCheck(outsideDirectory, escapedLinkPath) ??
+		createSymlinkForCheck("link-target", internalLinkPath);
+	if (symlinkFailure) {
+		return [
+			expectEqual(
+				`LSP symlink alias containment: skipped (symlinks unavailable: ${symlinkFailure.code})`,
+				true,
+				true,
+			),
+		];
+	}
+	updateConfigurationAliases(projectDirectory, {
+		escapedLink: "./escaped-link",
+		internalLink: "./src/alias-link",
+	});
+	const escapedResults = checkInvalidDiagnostic(
+		projectDirectory,
+		"invalid_symlink_escape.e95",
+		makeAliasImportSource("@escapedLink/item"),
+		ERROR_CODE.moduleAliasOutsideProject,
+		"Module alias '@escapedLink/item' escapes the project root",
+	);
+	const internalSource = makeAliasImportSource("@internalLink/item");
+	const internalDocumentPath = join(
+		projectDirectory,
+		"valid_symlink_internal.e95",
+	);
+	writeSource(projectDirectory, "valid_symlink_internal.e95", internalSource);
+	const internalErrors = computeDocumentDiagnostics(
+		projectDirectory,
+		internalDocumentPath,
+		internalSource,
+	).filter((diagnostic) => {
+		return diagnostic.severity === 1;
+	});
+	return [
+		...escapedResults,
+		expectEqual(
+			"LSP reports no diagnostics for an internal symlink alias",
+			internalErrors
+				.map((diagnostic) => {
+					return diagnostic.code;
+				})
+				.join(","),
+			"",
+		),
+	];
+};
+
 const checkCliAliasErrors = async (projectDirectory) => {
 	const missingError = await captureBuildFailure(
 		projectDirectory,
@@ -480,6 +561,16 @@ const checkCliAliasErrors = async (projectDirectory) => {
 	];
 };
 
+const NO_ALIAS_IMPORT_SOURCE = [
+	"const setup = () => {",
+	"}",
+	"const main = () => {",
+	"  setup()",
+	"}",
+	"",
+	"main()",
+].join("\n");
+
 const makeAliasImportSource = (source) => {
 	return [
 		`import { item } from '${source}'`,
@@ -512,6 +603,10 @@ export const runModulePathAliasChecks = async () => {
 			...checkCodegen(projectDirectory),
 			...(await checkValidLsp(projectDirectory)),
 		];
+		const symlinkResults = checkSymlinkAliasContainment(
+			temporaryDirectory,
+			projectDirectory,
+		);
 		updateConfigurationAliases(projectDirectory, {
 			ui: "./src/ui",
 			escaped: "../outside",
@@ -585,6 +680,13 @@ export const runModulePathAliasChecks = async () => {
 				ERROR_CODE.invalidModuleAliasConfig,
 				"'aliases' must be an object mapping alias names to paths",
 			),
+			...checkInvalidDiagnostic(
+				projectDirectory,
+				"invalid_aliases_array_no_alias_import.e95",
+				NO_ALIAS_IMPORT_SOURCE,
+				ERROR_CODE.invalidModuleAliasConfig,
+				"'aliases' must be an object mapping alias names to paths",
+			),
 		];
 		const malformedArrayCliError = await captureBuildFailure(
 			projectDirectory,
@@ -613,6 +715,13 @@ export const runModulePathAliasChecks = async () => {
 				ERROR_CODE.invalidModuleAliasConfig,
 				"'aliases' must be an object mapping alias names to paths",
 			),
+			...checkInvalidDiagnostic(
+				projectDirectory,
+				"invalid_aliases_string_no_alias_import.e95",
+				NO_ALIAS_IMPORT_SOURCE,
+				ERROR_CODE.invalidModuleAliasConfig,
+				"'aliases' must be an object mapping alias names to paths",
+			),
 		];
 		writeFileSync(join(projectDirectory, CONFIG_FILE), "{ not json", UTF8);
 		const invalidJsonResults = [
@@ -620,6 +729,13 @@ export const runModulePathAliasChecks = async () => {
 				projectDirectory,
 				"invalid_config_json.e95",
 				makeAliasImportSource("@ui/item"),
+				ERROR_CODE.invalidModuleAliasConfig,
+				"config.json is not valid JSON",
+			),
+			...checkInvalidDiagnostic(
+				projectDirectory,
+				"invalid_config_json_no_alias_import.e95",
+				NO_ALIAS_IMPORT_SOURCE,
 				ERROR_CODE.invalidModuleAliasConfig,
 				"config.json is not valid JSON",
 			),
@@ -643,6 +759,7 @@ export const runModulePathAliasChecks = async () => {
 		];
 		return [
 			...validResults,
+			...symlinkResults,
 			...invalidResults,
 			...invalidAliasResults,
 			...malformedArrayResults,

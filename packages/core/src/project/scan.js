@@ -108,6 +108,17 @@ const loadLibraryModule = ({
 		`${namespacePrefix}${sanitizeNamespace(entry)}`;
 };
 
+const readConfiguration = (configPath) => {
+	if (!existsSync(configPath)) {
+		return null;
+	}
+	try {
+		return JSON.parse(readFileSync(configPath, UTF8));
+	} catch {
+		return null;
+	}
+};
+
 export const loadProjectLibraries = (projectDir, options = {}) => {
 	const {
 		libraryDirectories: explicitLibraryDirectories = null,
@@ -116,15 +127,7 @@ export const loadProjectLibraries = (projectDir, options = {}) => {
 	} = options;
 	const configPath = join(projectDir, CONFIG_FILE);
 
-	const config = existsSync(configPath)
-		? (() => {
-				try {
-					return JSON.parse(readFileSync(configPath, UTF8));
-				} catch {
-					return null;
-				}
-			})()
-		: null;
+	const config = readConfiguration(configPath);
 
 	const corePackageNames = readPackageNames(config?.core);
 	const registeredPackageNames = readPackageNames(config?.libraries);

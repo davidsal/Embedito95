@@ -18,6 +18,7 @@ export const getObjectTypeMembers = (typeInfo) => {
 			name,
 			kind: "field",
 			returnType: field.type ?? null,
+			optional: Boolean(field.optional),
 		}),
 	);
 

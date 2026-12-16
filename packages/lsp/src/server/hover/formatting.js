@@ -9,9 +9,11 @@ import {
 	resolveIntegerType,
 	resolveLiteralDataType,
 } from "embedito95-core";
+import {
+	formatFunctionSignature,
+	OPTIONAL_TYPE_SUFFIX,
+} from "../shared/formatting.js";
 import { isInLocation } from "../shared/location.js";
-
-export const OPTIONAL_TYPE_SUFFIX = " | null";
 
 const SHAPE_INDENT = "    ";
 
@@ -44,15 +46,6 @@ const formatShapeAtDepth = (type, depth) => {
 
 export const formatObjectShapeType = (type) => {
 	return formatShapeAtDepth(type, 0);
-};
-
-export const formatMethodParameterList = (parameters) => {
-	return (parameters ?? [])
-		.map((parameter) => {
-			const typeSuffix = parameter.type ? `: ${parameter.type}` : "";
-			return `${parameter.name}${typeSuffix}`;
-		})
-		.join(", ");
 };
 
 const NO_LOCATION_KEY = "none";
@@ -293,8 +286,7 @@ export const computeEnumType = (members) => {
 
 export const formatObjectMemberSignature = (member) => {
 	if (member.kind === "method") {
-		const parameters = formatMethodParameterList(member.params);
-		return `${member.name}: (${parameters}) => ${member.returnType ?? "void"}`;
+		return `${member.name}: ${formatFunctionSignature(member.params, member.returnType ?? "void")}`;
 	}
 	return `${member.name}: ${member.returnType ?? "unknown"}${member.optional ? OPTIONAL_TYPE_SUFFIX : ""}`;
 };

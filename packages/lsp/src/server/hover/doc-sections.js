@@ -49,6 +49,28 @@ export const getObjectMemberDocSection = (
 	return "";
 };
 
+export const buildParameterInfo = (
+	comments,
+	name,
+	parameter,
+	functionExpression,
+) => {
+	const docComment = getDocComment(
+		comments,
+		functionExpression.loc?.start?.line,
+	);
+	const parameterDoc = docComment ? extractParamDoc(docComment, name) : null;
+	const type = parameter.typeAnnotation?.type ?? UNKNOWN_TYPE;
+	const signature = `\`\`\`e95\n${name}: ${type}\n\`\`\``;
+	const docSection = parameterDoc ? formatDocComment(parameterDoc) : "";
+
+	return {
+		contents: { kind: "markdown", value: signature + docSection },
+		functionExpression,
+		parameter,
+	};
+};
+
 export const findParameterInfo = (syntaxTree, comments, name, line, column) => {
 	const enclosingFunctions = collectEnclosingFunctionExpressions(
 		syntaxTree,
@@ -65,20 +87,7 @@ export const findParameterInfo = (syntaxTree, comments, name, line, column) => {
 			continue;
 		}
 
-		const docComment = getDocComment(
-			comments,
-			functionExpression.loc?.start?.line,
-		);
-		const parameterDoc = docComment ? extractParamDoc(docComment, name) : null;
-		const type = parameter.typeAnnotation?.type ?? UNKNOWN_TYPE;
-		const signature = `\`\`\`e95\n${name}: ${type}\n\`\`\``;
-		const docSection = parameterDoc ? formatDocComment(parameterDoc) : "";
-
-		return {
-			contents: { kind: "markdown", value: signature + docSection },
-			functionExpression,
-			parameter,
-		};
+		return buildParameterInfo(comments, name, parameter, functionExpression);
 	}
 
 	return null;

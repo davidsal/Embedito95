@@ -19,6 +19,7 @@ import { TextDocuments } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { computeDiagnostics } from "../diagnostics.js";
 import { onCompletion } from "./completions/index.js";
+import { onDefinition } from "./definition/index.js";
 import { onHover } from "./hover/index.js";
 import { getSemanticTokens, SEMANTIC_TOKEN_LEGEND } from "./semantic-tokens.js";
 import {
@@ -111,14 +112,16 @@ const buildEmptyLibraries = () => {
 };
 
 const loadDiagnosticsContext = async (documentPath) => {
+	const documentDirectory = dirname(documentPath);
+	const baseDirectory = findProjectRoot(documentDirectory) ?? documentDirectory;
 	try {
-		const documentDirectory = dirname(documentPath);
-		const baseDirectory =
-			findProjectRoot(documentDirectory) ?? documentDirectory;
 		SERVER_STATE.platform = await loadProjectEngine(baseDirectory);
-		return loadDocumentLibraries(documentDirectory, documentPath);
 	} catch {
 		SERVER_STATE.platform = null;
+	}
+	try {
+		return loadDocumentLibraries(documentDirectory, documentPath);
+	} catch {
 		return {
 			isLibrary: false,
 			isEntry: false,
@@ -213,6 +216,7 @@ export const createServer = (connection) => {
 				completionProvider: {
 					triggerCharacters: ["."],
 				},
+				definitionProvider: true,
 				documentFormattingProvider: true,
 				hoverProvider: true,
 				semanticTokensProvider: {
@@ -277,6 +281,10 @@ export const createServer = (connection) => {
 
 	connection.onCompletion((requestParameters) => {
 		return onCompletion(requestParameters, documents, SERVER_STATE.platform);
+	});
+
+	connection.onDefinition((requestParameters) => {
+		return onDefinition(requestParameters, documents);
 	});
 
 	connection.onHover(async (requestParameters) => {

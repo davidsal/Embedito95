@@ -1,10 +1,6 @@
-import {
-	AST_NODE,
-	DATA_TYPE,
-	formatExpression,
-	resolveReceiverType,
-} from "embedito95-core";
+import { AST_NODE, DATA_TYPE, resolveReceiverType } from "embedito95-core";
 import { formatDocComment } from "../shared/doc-comments.js";
+import { formatFunctionParameter } from "../shared/formatting.js";
 import {
 	getLibraryDocComment,
 	getLibraryEnumMemberDoc,
@@ -71,15 +67,6 @@ const resolveEnumTypeForMember = (context, enumMembers) => {
 	}
 
 	return null;
-};
-
-const formatLibraryParameter = (parameter) => {
-	const typeSuffix = parameter.type ? `: ${parameter.type}` : "";
-	if (!parameter.defaultValue) {
-		return `${parameter.name}${typeSuffix}`;
-	}
-
-	return `${parameter.name}?${typeSuffix} = ${formatExpression(parameter.defaultValue)}`;
 };
 
 const sameLocation = (first, second) => {
@@ -167,7 +154,11 @@ const buildLibraryFunctionHover = (
 	signature,
 ) => {
 	const params = signature?.params ?? libraryExport.params;
-	const parameters = params?.map(formatLibraryParameter).join(", ");
+	const parameters = (params ?? [])
+		.map((parameter) => {
+			return formatFunctionParameter(parameter);
+		})
+		.join(", ");
 	const returnType =
 		signature?.returnType ?? libraryExport.returnType ?? DATA_TYPE.void;
 	const signatureText = `\`\`\`e95\nconst ${context.name}(${parameters}): ${returnType}\n\`\`\``;
@@ -201,7 +192,7 @@ const buildEnumExportHover = (context, enumMembers, docSection) => {
 
 	const pinKeys =
 		context.name === "Pin" && !enumMembers[context.name]?.length
-			? Object.keys(hoverPlatform.pins)
+			? Object.keys(hoverPlatform?.pins ?? {})
 			: null;
 	const members = pinKeys ?? enumMembers[context.name] ?? [];
 	const signature = `\`\`\`e95\nenum ${context.name}\n\`\`\``;

@@ -1,5 +1,6 @@
 import {
 	AST_NODE,
+	DATA_TYPE,
 	decodeObjectShape,
 	inferArrayElementType,
 	isAsyncTaskType,
@@ -11,15 +12,25 @@ import {
 	resolveStringMethod,
 	unwrapAsyncTaskType,
 } from "embedito95-core";
-import { formatMethodParameterList } from "./formatting.js";
+import {
+	formatFunctionParameter,
+	formatMethodParameterList,
+} from "../shared/formatting.js";
 
 const ASYNC_TASK_VALUE_FIELD = "value";
+const ASYNC_TASK_COMPLETED_FIELD = "completed";
 
 const resolveAsyncTaskMemberSignature = (key, typeName) => {
-	if (!isAsyncTaskType(typeName) || key !== ASYNC_TASK_VALUE_FIELD) {
+	if (!isAsyncTaskType(typeName)) {
 		return null;
 	}
-	return `${ASYNC_TASK_VALUE_FIELD}: ${unwrapAsyncTaskType(typeName)}`;
+	if (key === ASYNC_TASK_COMPLETED_FIELD) {
+		return `${ASYNC_TASK_COMPLETED_FIELD}: ${DATA_TYPE.boolean}`;
+	}
+	if (key === ASYNC_TASK_VALUE_FIELD) {
+		return `${ASYNC_TASK_VALUE_FIELD}: ${unwrapAsyncTaskType(typeName)}`;
+	}
+	return null;
 };
 
 const resolveArrayMemberSignature = (key, typeName) => {
@@ -173,10 +184,12 @@ const resolveObjectMemberFromValue = (
 
 	if (value.type === AST_NODE.functionExpression) {
 		const parameters = value.params
-			.map(
-				(parameter) =>
-					`${parameter.name}: ${parameter.typeAnnotation?.type ?? "unknown"}`,
-			)
+			.map((parameter) => {
+				return formatFunctionParameter(
+					parameter,
+					parameter.typeAnnotation?.type ?? "unknown",
+				);
+			})
 			.join(", ");
 		const returnType = value.returnType?.name ?? "unknown";
 		return `${key}: (${parameters}) => ${returnType}`;

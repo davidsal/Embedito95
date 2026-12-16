@@ -1,5 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import {
+	basename,
+	dirname,
 	isAbsolute,
 	join,
 	sep as pathSeparator,
@@ -42,19 +44,20 @@ const aliasConfigError = (detail) => {
 	};
 };
 
+const readConfiguration = (configurationPath) => {
+	try {
+		return { value: JSON.parse(readFileSync(configurationPath, UTF8)) };
+	} catch {
+		return null;
+	}
+};
+
 const readAliasesField = (projectRoot) => {
 	const configurationPath = join(projectRoot, CONFIG_FILE);
 	if (!existsSync(configurationPath)) {
 		return { aliases: {} };
 	}
-	const readConfiguration = () => {
-		try {
-			return { value: JSON.parse(readFileSync(configurationPath, UTF8)) };
-		} catch {
-			return null;
-		}
-	};
-	const loadedConfiguration = readConfiguration();
+	const loadedConfiguration = readConfiguration(configurationPath);
 	if (loadedConfiguration === null) {
 		return {
 			aliases: {},
@@ -132,6 +135,37 @@ const isWithinProjectRoot = (projectRoot, candidatePath) => {
 	);
 };
 
+// Resolves symlinks on the longest existing prefix while preserving the
+// remaining (possibly not yet created) segments, so containment checks reject
+// aliases that escape through a symlink without requiring the target to exist.
+const resolveRealPath = (targetPath) => {
+	let currentPath = targetPath;
+	const missingSegments = [];
+	while (true) {
+		try {
+			const realPath = realpathSync(currentPath);
+			return join(realPath, ...missingSegments.reverse());
+		} catch {
+			const parentPath = dirname(currentPath);
+			if (parentPath === currentPath) {
+				return targetPath;
+			}
+			missingSegments.push(basename(currentPath));
+			currentPath = parentPath;
+		}
+	}
+};
+
+const isContainedInProject = (projectRoot, candidatePath) => {
+	if (!isWithinProjectRoot(projectRoot, candidatePath)) {
+		return false;
+	}
+	return isWithinProjectRoot(
+		resolveRealPath(projectRoot),
+		resolveRealPath(candidatePath),
+	);
+};
+
 const findAliasEntry = (entries, body) => {
 	let matched = null;
 	for (const [name, path] of entries) {
@@ -187,11 +221,11 @@ export const resolveAliasedModulePath = (source, aliases) => {
 		return aliasError(ERROR_CODE.moduleAliasOutsideProject, source);
 	}
 	const basePath = resolve(projectRoot, aliasPath);
-	if (!isWithinProjectRoot(projectRoot, basePath)) {
+	if (!isContainedInProject(projectRoot, basePath)) {
 		return aliasError(ERROR_CODE.moduleAliasOutsideProject, source);
 	}
 	const candidatePath = remainder ? resolve(basePath, remainder) : basePath;
-	if (!isWithinProjectRoot(projectRoot, candidatePath)) {
+	if (!isContainedInProject(projectRoot, candidatePath)) {
 		return aliasError(ERROR_CODE.moduleAliasOutsideProject, source);
 	}
 	return { path: candidatePath };

@@ -1,18 +1,6 @@
-import {
-	createAsyncTaskType,
-	formatExpression,
-	inferFunctionReturnType,
-} from "embedito95-core";
+import { createAsyncTaskType, inferFunctionReturnType } from "embedito95-core";
+import { formatFunctionParameter } from "../shared/formatting.js";
 import { formatObjectShapeType } from "./formatting.js";
-
-const formatFunctionParameter = (parameter, type) => {
-	const optional = parameter.defaultValue ? "?" : "";
-	const typeSuffix = type ? `: ${type}` : "";
-	const defaultValue = parameter.defaultValue
-		? ` = ${formatExpression(parameter.defaultValue)}`
-		: "";
-	return `${parameter.name}${optional}${typeSuffix}${defaultValue}`;
-};
 
 // Library exports carry their parameter list and return type already resolved by
 // the checker, so the value hover renders the same callable shape without

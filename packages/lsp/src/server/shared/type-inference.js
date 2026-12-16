@@ -9,6 +9,8 @@ import {
 	resolveWordDataType,
 } from "embedito95-core";
 
+import { formatMethodParameterList } from "./formatting.js";
+
 // Collects the method/field surface of every `type` declaration in the
 // document, keyed by type name. It feeds the same `objectTypes` the checker
 // receives so hovers and completions resolve member signatures from the
@@ -214,11 +216,7 @@ export const resolveLibraryFunctionType = (
 		return null;
 	}
 
-	const parameters = (libraryFunction.params ?? [])
-		.map((parameter) => {
-			return `${parameter.name}: ${parameter.type}`;
-		})
-		.join(", ");
+	const parameters = formatMethodParameterList(libraryFunction.params);
 
 	return `(${parameters}) => ${libraryFunction.returnType}`;
 };
