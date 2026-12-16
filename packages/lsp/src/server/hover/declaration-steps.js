@@ -212,6 +212,12 @@ const resolveSingleStatementHover = (statement, context) => {
 
 const getCandidateStatements = (context) => {
 	if (context.resolvedBinding) {
+		if (
+			context.resolvedBinding.kind === "type" ||
+			context.resolvedBinding.kind === "enum"
+		) {
+			return [context.resolvedBinding.statement];
+		}
 		const isTopLevelVariable =
 			context.resolvedBinding.kind === "variable" &&
 			context.syntaxTree.body.includes(context.resolvedBinding.statement);

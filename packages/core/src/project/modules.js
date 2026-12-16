@@ -413,6 +413,7 @@ export const loadLocalModules = (entryPath, options = {}) => {
 		entryImports,
 		entryLibraries: buildImportOverlay(entryImports, graph.byPath),
 		librariesFor,
+		aliasConfigError: aliases.error ?? null,
 	};
 };
 

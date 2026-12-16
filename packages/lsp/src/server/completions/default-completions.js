@@ -52,7 +52,11 @@ const collectUserDeclarations = (context) => {
 	const location = getCursorLocation(context.position);
 	return collectVisibleBindings(context.syntaxTree, location)
 		.filter((binding) => {
-			return binding.kind !== "import";
+			return (
+				binding.kind !== "import" &&
+				binding.kind !== "type" &&
+				binding.kind !== "enum"
+			);
 		})
 		.map(buildUserDeclarationItem);
 };

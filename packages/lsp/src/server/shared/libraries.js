@@ -197,10 +197,14 @@ export const withLocalModules = (libraries, documentPath) => {
 			extraDirectories,
 			libraries,
 		});
-		return mergeModuleLibraries(
+		const merged = mergeModuleLibraries(
 			libraries,
 			localModules.librariesFor(documentPath),
 		);
+		return {
+			...merged,
+			aliasConfigError: localModules.aliasConfigError ?? null,
+		};
 	} catch {
 		return libraries;
 	}

@@ -1,6 +1,13 @@
 // The LSP package has no importable public entry point (`src/index.js` starts
 // the language server), so the checks import the hover internals directly.
-import { existsSync, readFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -143,6 +150,7 @@ const ASYNC_TASK_SOURCE = [
 	"}",
 	"const task: AsyncTask<i8> = getNumberAsync()",
 	"task.value",
+	"task.completed",
 	"const readTask = async (): AsyncTask => {",
 	"    return 1",
 	"}",
@@ -1946,12 +1954,23 @@ const checkAsyncTaskVariableHover = async () => {
 };
 
 const checkAsyncTaskFieldHover = async () => {
-	const hover = await hoverAsyncTaskAt("task.value", "task.".length);
-	return expectEqual(
-		"LSP hover of the AsyncTask value field shows the task payload type",
-		hover,
-		"```e95\nvalue: i8\n```",
+	const valueHover = await hoverAsyncTaskAt("task.value", "task.".length);
+	const completedHover = await hoverAsyncTaskAt(
+		"task.completed",
+		"task.".length,
 	);
+	return [
+		expectEqual(
+			"LSP hover of the AsyncTask value field shows the task payload type",
+			valueHover,
+			"```e95\nvalue: i8\n```",
+		),
+		expectEqual(
+			"LSP hover of the AsyncTask completed field shows boolean",
+			completedHover,
+			"```e95\ncompleted: boolean\n```",
+		),
+	];
 };
 
 const checkAsyncAnnotatedFunctionHover = async () => {
@@ -2776,6 +2795,101 @@ const checkLexicalFunctionShadowingHover = async () => {
 	];
 };
 
+const LIBRARY_PARAMETER_SHADOW_HOVER_SOURCE = [
+	"import { bitMask } from '@embedito95/math'",
+	"const read = (bitMask: string): string => {",
+	"    return bitMask",
+	"}",
+].join("\n");
+
+const RECOMMENDATION_MODULE_SOURCE = [
+	"export const helper = (value: i8): i8 => {",
+	"    return value",
+	"}",
+	"export const bitMask = (value: string): string => {",
+	"    return value",
+	"}",
+].join("\n");
+const RECOMMENDATION_ENTRY_SHADOW_PARAMETER_SOURCE = [
+	'import { helper } from "./mod"',
+	"const read = (helper: string): string => {",
+	"    return helper",
+	"}",
+].join("\n");
+const RECOMMENDATION_ENTRY_SHADOW_IMPORT_SOURCE = [
+	'import { bitMask } from "./mod"',
+	'const result = bitMask("x")',
+].join("\n");
+const HOVER_SHADOW_TEMP_DIRECTORY_PREFIX = "embedito95-lsp-hover-shadow-";
+
+const checkRecommendationShadowHover = async () => {
+	const libraryParameterHover = await hoverInDocument(
+		MATH_DOCUMENT_URI,
+		LIBRARY_PARAMETER_SHADOW_HOVER_SOURCE,
+		findPosition(
+			LIBRARY_PARAMETER_SHADOW_HOVER_SOURCE,
+			"return bitMask",
+			"return ".length,
+		),
+	);
+	const projectDirectory = mkdtempSync(
+		join(tmpdir(), HOVER_SHADOW_TEMP_DIRECTORY_PREFIX),
+	);
+	try {
+		const modulePath = join(projectDirectory, "mod.e95");
+		const shadowParameterPath = join(projectDirectory, "shadow_param.e95");
+		const shadowImportPath = join(projectDirectory, "shadow_import.e95");
+		writeFileSync(modulePath, RECOMMENDATION_MODULE_SOURCE, "utf8");
+		writeFileSync(
+			shadowParameterPath,
+			RECOMMENDATION_ENTRY_SHADOW_PARAMETER_SOURCE,
+			"utf8",
+		);
+		writeFileSync(
+			shadowImportPath,
+			RECOMMENDATION_ENTRY_SHADOW_IMPORT_SOURCE,
+			"utf8",
+		);
+		const moduleParameterHover = await hoverInDocument(
+			pathToFileURL(shadowParameterPath).href,
+			RECOMMENDATION_ENTRY_SHADOW_PARAMETER_SOURCE,
+			findPosition(
+				RECOMMENDATION_ENTRY_SHADOW_PARAMETER_SOURCE,
+				"return helper",
+				"return ".length,
+			),
+		);
+		const importShadowHover = await hoverInDocument(
+			pathToFileURL(shadowImportPath).href,
+			RECOMMENDATION_ENTRY_SHADOW_IMPORT_SOURCE,
+			findPosition(
+				RECOMMENDATION_ENTRY_SHADOW_IMPORT_SOURCE,
+				'bitMask("x")',
+				0,
+			),
+		);
+		return [
+			expectEqual(
+				"LSP hover of a parameter shadowing a library function shows the parameter type",
+				libraryParameterHover,
+				"```e95\nbitMask: string\n```",
+			),
+			expectEqual(
+				"LSP hover of a parameter shadowing a local module function shows the parameter type",
+				moduleParameterHover,
+				"```e95\nhelper: string\n```",
+			),
+			expectEqual(
+				"LSP hover of an import shadowing a library function shows the imported signature",
+				importShadowHover,
+				"```e95\nconst bitMask(value: string): string\n```",
+			),
+		];
+	} finally {
+		rmSync(projectDirectory, { recursive: true, force: true });
+	}
+};
+
 const checkParameterShadowingHover = async () => {
 	const innerHover = await hoverInDocument(
 		DOCUMENT_URI,
@@ -2862,6 +2976,7 @@ export const runLspHoverChecks = async () => {
 		...(await checkLexicalShadowingHover()),
 		...(await checkLexicalFunctionShadowingHover()),
 		...(await checkParameterShadowingHover()),
+		...(await checkRecommendationShadowHover()),
 		await checkLibraryFieldCompletions(),
 		checkStringMethodNestedDiagnostics(),
 		checkStringMethodArgumentTypeDiagnostics(),
@@ -2886,7 +3001,7 @@ export const runLspHoverChecks = async () => {
 		...(await checkAwaitArgumentCastHover()),
 		await checkAsyncFunctionHover(),
 		await checkAsyncTaskVariableHover(),
-		await checkAsyncTaskFieldHover(),
+		...(await checkAsyncTaskFieldHover()),
 		await checkAsyncAnnotatedFunctionHover(),
 		await checkAsyncTaskAnnotatedFunctionHover(),
 		checkAsyncTaskAssignmentDiagnostic(),

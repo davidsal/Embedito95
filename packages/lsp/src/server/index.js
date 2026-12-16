@@ -112,14 +112,16 @@ const buildEmptyLibraries = () => {
 };
 
 const loadDiagnosticsContext = async (documentPath) => {
+	const documentDirectory = dirname(documentPath);
+	const baseDirectory = findProjectRoot(documentDirectory) ?? documentDirectory;
 	try {
-		const documentDirectory = dirname(documentPath);
-		const baseDirectory =
-			findProjectRoot(documentDirectory) ?? documentDirectory;
 		SERVER_STATE.platform = await loadProjectEngine(baseDirectory);
-		return loadDocumentLibraries(documentDirectory, documentPath);
 	} catch {
 		SERVER_STATE.platform = null;
+	}
+	try {
+		return loadDocumentLibraries(documentDirectory, documentPath);
+	} catch {
 		return {
 			isLibrary: false,
 			isEntry: false,

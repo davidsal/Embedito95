@@ -58,6 +58,22 @@ const createParameterBinding = (functionExpression, parameter) => {
 	};
 };
 
+const createTypeDeclarationBinding = (statement) => {
+	const name = statement.name;
+	if (!name) {
+		return null;
+	}
+	return {
+		name,
+		kind: statement.type === AST_NODE.typeDeclaration ? "type" : "enum",
+		statement,
+		declaration: null,
+		parameter: null,
+		specifier: null,
+		location: statement.nameIdent?.loc ?? statement.loc,
+	};
+};
+
 const createImportBinding = (statement, specifier) => {
 	const name = getImportEffectiveName(specifier);
 	if (!name) {
@@ -142,6 +158,15 @@ const enterNode = (state, node) => {
 		registerBinding(
 			currentScope(state.scopeStack),
 			createVariableBinding(node),
+		);
+	}
+	if (
+		node.type === AST_NODE.typeDeclaration ||
+		node.type === AST_NODE.enumDeclaration
+	) {
+		registerBinding(
+			currentScope(state.scopeStack),
+			createTypeDeclarationBinding(node),
 		);
 	}
 	if (node.type === AST_NODE.importDeclaration) {

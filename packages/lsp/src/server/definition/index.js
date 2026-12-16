@@ -9,7 +9,7 @@ import {
 	tokenize,
 	UTF8,
 } from "embedito95-core";
-import { findIdentifierAt } from "../hover/ast-finders.js";
+import { findIdentifierAt, findTypeReferenceAt } from "../hover/ast-finders.js";
 import {
 	findProjectRoot,
 	loadLibrariesFromContext,
@@ -165,11 +165,39 @@ const resolveImportLocation = (context, statement, specifier) => {
 	);
 };
 
+const isTypeBinding = (binding) => {
+	return (
+		binding.kind === "type" ||
+		binding.kind === "enum" ||
+		binding.kind === "import"
+	);
+};
+
 const resolveBindingLocation = (context, binding) => {
 	if (binding.kind === "import") {
 		return resolveImportLocation(context, binding.statement, binding.specifier);
 	}
 	return buildDocumentLocation(context.document, binding.location);
+};
+
+const resolveTypeReferenceDefinition = (context) => {
+	const typeReference = findTypeReferenceAt(
+		context.syntaxTree,
+		context.line,
+		context.column,
+	);
+	if (!typeReference) {
+		return null;
+	}
+	const binding = resolveVisibleBinding(
+		context.syntaxTree,
+		typeReference.name,
+		typeReference.loc,
+	);
+	if (!binding || !isTypeBinding(binding)) {
+		return null;
+	}
+	return resolveBindingLocation(context, binding);
 };
 
 const resolveIdentifierImport = (context) => {
@@ -208,16 +236,15 @@ export const onDefinition = (requestParameters, documents) => {
 		return importLocation;
 	}
 	const identifier = findIdentifierAt(syntaxTree, context.line, context.column);
-	if (!identifier || identifier.memberExpression) {
-		return null;
+	if (identifier && !identifier.memberExpression) {
+		const binding = resolveVisibleBinding(
+			syntaxTree,
+			identifier.name,
+			identifier.loc,
+		);
+		if (binding) {
+			return resolveBindingLocation(context, binding);
+		}
 	}
-	const binding = resolveVisibleBinding(
-		syntaxTree,
-		identifier.name,
-		identifier.loc,
-	);
-	if (!binding) {
-		return null;
-	}
-	return resolveBindingLocation(context, binding);
+	return resolveTypeReferenceDefinition(context);
 };

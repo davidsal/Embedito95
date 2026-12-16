@@ -45,11 +45,13 @@ Every declaration has a lexical scope:
   and completions only offer bindings visible at the cursor (without duplicate
   shadowed names).
 - Go-to-definition covers local variables, constants, parameters, imports,
-  module functions and their aliases, and local module bindings: a shadowed
-  name jumps to the declaration visible in its scope. An import jumps to its
-  exported target declaration in the library or local module when available
-  (only exported symbols are matched), and otherwise to the import specifier.
-  Type and enum names are not resolved by go-to-definition yet.
+  module functions and their aliases, types and enums (including their use in
+  type annotations and enum member access), and local module bindings: a
+  shadowed name jumps to the declaration visible in its scope. An import jumps
+  to its exported target declaration in the library or local module when
+  available (only exported symbols are matched), and otherwise to the import
+  specifier. Type and enum names follow the same lexical scope rules as
+  values.
 
 ```e95
 const SPEED = 10
