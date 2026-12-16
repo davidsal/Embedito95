@@ -5,7 +5,7 @@
 // `computeDiagnostics`, the same pipeline the language server runs.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
 	AST_NODE,
 	ERROR_CODE,
@@ -19,7 +19,9 @@ import {
 import { computeDiagnostics } from "../lsp/src/diagnostics.js";
 import {
 	findEnclosingLibraryConfig,
+	findProjectRoot,
 	loadLibrariesFromContext,
+	withLocalModules,
 } from "../lsp/src/server/shared/libraries.js";
 import { ASYNC_TASK_DECLARATION } from "./async-task-type-parser-checks.js";
 import { SNAPSHOT_STATUS } from "./constants.js";
@@ -1604,6 +1606,78 @@ const checkCoreLibraryDocumentHasNoDuplicateDeclaration = async () => {
 	);
 };
 
+const LSP_PROJECT_DIRECTORY = fileURLToPath(
+	new URL("./testers/multitasking", import.meta.url),
+);
+const PROJECT_CORE_PACKAGES = ["@embedito95/async", "@embedito95/gpio"];
+const PROJECT_INSTALLED_PACKAGES = ["@embedito95/dht22", "@embedito95/ssd1306"];
+const checkProjectSourceDocumentResolvesLibraries = async () => {
+	const sourceDirectory = join(LSP_PROJECT_DIRECTORY, "src");
+	const documentPath = join(sourceDirectory, "climate.e95");
+	const source = readFileSync(documentPath, UTF8);
+	const projectRoot = findProjectRoot(sourceDirectory);
+	const libraries = withLocalModules(
+		loadLibrariesFromContext(sourceDirectory),
+		documentPath,
+	);
+	const diagnostics = await computeDiagnostics(
+		source,
+		null,
+		libraries,
+		false,
+		false,
+	);
+	const allPackages = [...PROJECT_CORE_PACKAGES, ...PROJECT_INSTALLED_PACKAGES];
+	return expectEqual(
+		"LSP resolves project core and installed libraries for a document inside src",
+		[
+			projectRoot === LSP_PROJECT_DIRECTORY,
+			...allPackages.map((packageName) => {
+				return libraries.knownLibraries.has(packageName);
+			}),
+			countDiagnosticsWithCode(diagnostics, ERROR_CODE.unknownLibrary),
+			countErrorDiagnostics(diagnostics),
+		].join("|"),
+		[
+			true,
+			...allPackages.map(() => {
+				return true;
+			}),
+			0,
+			0,
+		].join("|"),
+	);
+};
+
+const checkProjectRootDocumentResolvesLibraries = () => {
+	const projectRoot = findProjectRoot(LSP_PROJECT_DIRECTORY);
+	const libraries = loadLibrariesFromContext(LSP_PROJECT_DIRECTORY);
+	return expectEqual(
+		"LSP keeps resolving project libraries from the project root",
+		[
+			projectRoot === LSP_PROJECT_DIRECTORY,
+			libraries.knownLibraries.has("@embedito95/gpio"),
+			libraries.knownLibraries.has("@embedito95/dht22"),
+		].join("|"),
+		[true, true, true].join("|"),
+	);
+};
+
+const checkProjectLibraryDocumentResolvesProjectRoot = () => {
+	const libraryDirectory = join(LSP_PROJECT_DIRECTORY, "libraries", "dht22");
+	const projectRoot = findProjectRoot(libraryDirectory);
+	const libraries = loadLibrariesFromContext(libraryDirectory);
+	return expectEqual(
+		"LSP keeps resolving an installed library document to its enclosing project",
+		[
+			projectRoot === LSP_PROJECT_DIRECTORY,
+			libraries.knownLibraries.has("@embedito95/gpio"),
+			libraries.knownLibraries.has("@embedito95/time"),
+		].join("|"),
+		[true, true, true].join("|"),
+	);
+};
+
 const checkShorthandPropertyLspDiagnostic = () => {
 	const diagnostics = computeEntryDiagnostics(SHORTHAND_PROPERTY_SOURCE);
 	const errorDiagnostic = findErrorDiagnostic(diagnostics);
@@ -2436,6 +2510,9 @@ export const runLspDiagnosticsChecks = async () => {
 		checkShadowedUnusedLocalLspDiagnostic(),
 		checkUnusedParameterLspDiagnostic(),
 		await checkCoreLibraryDocumentHasNoDuplicateDeclaration(),
+		await checkProjectSourceDocumentResolvesLibraries(),
+		checkProjectRootDocumentResolvesLibraries(),
+		checkProjectLibraryDocumentResolvesProjectRoot(),
 	];
 };
 
