@@ -112,9 +112,7 @@ export const findProjectRoot = (documentDirectory) => {
 		}
 	}
 
-	return findEnclosingProjectRoot(documentDirectory, {
-		requireEnclosingLibrary: true,
-	});
+	return findEnclosingProjectRoot(documentDirectory);
 };
 
 export const getLibrariesDirectory = (documentDirectory) => {
