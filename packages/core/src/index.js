@@ -1,6 +1,7 @@
 export {
 	ARRAY_METHODS,
 	ASYNC_TASK_TYPE_NAME,
+	BINDING_NAMESPACE,
 	buildLibraryFunctionDefinitions,
 	buildLibraryFunctionReturnTypes,
 	check,

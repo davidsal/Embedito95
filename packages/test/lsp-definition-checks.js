@@ -731,6 +731,220 @@ const checkLocalModuleTypeAndEnumDefinitions = () => {
 	}
 };
 
+const OWN_TYPE_REFERENCES_SOURCE = [
+	"type Persona = { name: string }",
+	"type Wrapper = { owner?: Persona, tags: Persona[] }",
+	"type Box<T = null> = { value: T }",
+	"const list: Persona[] = []",
+	"const task: AsyncTask<Persona> = null",
+	"const nested: AsyncTask<Persona[]> = null",
+	"const maybe: Persona | null = null",
+	"const read = (p: Persona): Persona[] => { return [] }",
+	"const callback: (item: Persona) => Persona = null",
+].join("\n");
+
+const checkOwnTypeReferenceDefinitions = () => {
+	const personaDeclaration = findLocationInSource(
+		OWN_TYPE_REFERENCES_SOURCE,
+		"Persona",
+	);
+	const lines = OWN_TYPE_REFERENCES_SOURCE.split("\n");
+	const cases = [
+		{
+			label: "LSP definition of an own type in an optional object field",
+			line: 1,
+			text: "owner?: Persona",
+			cursorText: "Persona",
+		},
+		{
+			label: "LSP definition of an own type in an array object field",
+			line: 1,
+			text: "tags: Persona[]",
+			cursorText: "Persona",
+		},
+		{
+			label: "LSP definition of an own type in an array annotation",
+			line: 3,
+			text: "const list: Persona[]",
+			cursorText: "Persona",
+		},
+		{
+			label: "LSP definition of an own type in a generic argument",
+			line: 4,
+			text: "const task: AsyncTask<Persona>",
+			cursorText: "Persona",
+		},
+		{
+			label: "LSP definition of an own type in a nested generic array",
+			line: 5,
+			text: "const nested: AsyncTask<Persona[]>",
+			cursorText: "Persona",
+		},
+		{
+			label: "LSP definition of an own type in a nullable union",
+			line: 6,
+			text: "const maybe: Persona | null",
+			cursorText: "Persona",
+		},
+		{
+			label: "LSP definition of an own type in a function parameter",
+			line: 7,
+			text: "const read = (p: Persona)",
+			cursorText: "Persona",
+		},
+		{
+			label: "LSP definition of an own type in a function return array",
+			line: 7,
+			text: "): Persona[] =>",
+			cursorText: "Persona",
+		},
+		{
+			label: "LSP definition of an own type in a function type parameter",
+			line: 8,
+			text: "callback: (item: Persona)",
+			cursorText: "Persona",
+		},
+		{
+			label: "LSP definition of an own type in a function type return",
+			line: 8,
+			text: ") => Persona = null",
+			cursorText: "Persona",
+		},
+	];
+	return cases.map((testCase) => {
+		const sourceLine = lines[testCase.line];
+		const segmentStart = sourceLine.indexOf(testCase.text);
+		const character =
+			segmentStart + testCase.text.indexOf(testCase.cursorText) + 1;
+		const definition = resolveDefinitionAt(
+			LOCAL_DOCUMENT_URI,
+			OWN_TYPE_REFERENCES_SOURCE,
+			testCase.line,
+			character,
+		);
+		return expectDocumentLocation(
+			testCase.label,
+			definition,
+			LOCAL_DOCUMENT_URI,
+			personaDeclaration.line,
+			personaDeclaration.character,
+			personaDeclaration.line,
+			personaDeclaration.endCharacter,
+		);
+	});
+};
+
+const TYPE_VALUE_NAMESPACE_SOURCE = [
+	"type Persona = { name: string }",
+	"enum Mode {",
+	"    OFF,",
+	"    ON",
+	"}",
+	"const main = () => {",
+	"    const Persona = 1",
+	"    const Mode = 2",
+	'    const item: Persona = { name: "a" }',
+	"    const mode: Mode = Mode.ON",
+	"    return Persona + Mode",
+	"}",
+].join("\n");
+
+const checkTypeAndValueNamespaceDefinitions = () => {
+	const lines = TYPE_VALUE_NAMESPACE_SOURCE.split("\n");
+	const personaDeclaration = findLocationInSource(
+		TYPE_VALUE_NAMESPACE_SOURCE,
+		"Persona",
+	);
+	const modeDeclaration = findLocationInSource(
+		TYPE_VALUE_NAMESPACE_SOURCE,
+		"Mode",
+	);
+	const typeAnnotationLine = lines[8];
+	const typeAnnotationDefinition = resolveDefinitionAt(
+		LOCAL_DOCUMENT_URI,
+		TYPE_VALUE_NAMESPACE_SOURCE,
+		8,
+		typeAnnotationLine.indexOf("Persona") + 1,
+	);
+	const enumAnnotationLine = lines[9];
+	const enumAnnotationDefinition = resolveDefinitionAt(
+		LOCAL_DOCUMENT_URI,
+		TYPE_VALUE_NAMESPACE_SOURCE,
+		9,
+		enumAnnotationLine.indexOf("Mode") + 1,
+	);
+	const enumValueDefinition = resolveDefinitionAt(
+		LOCAL_DOCUMENT_URI,
+		TYPE_VALUE_NAMESPACE_SOURCE,
+		9,
+		enumAnnotationLine.lastIndexOf("Mode") + 1,
+	);
+	const valueUseLine = lines[10];
+	const valueUseDefinition = resolveDefinitionAt(
+		LOCAL_DOCUMENT_URI,
+		TYPE_VALUE_NAMESPACE_SOURCE,
+		10,
+		valueUseLine.indexOf("Persona") + 1,
+	);
+	const modeValueUseDefinition = resolveDefinitionAt(
+		LOCAL_DOCUMENT_URI,
+		TYPE_VALUE_NAMESPACE_SOURCE,
+		10,
+		valueUseLine.indexOf("Mode") + 1,
+	);
+	const localPersonaLine = lines[6];
+	const localPersonaStart = localPersonaLine.indexOf("Persona");
+	const localModeLine = lines[7];
+	const localModeStart = localModeLine.indexOf("Mode");
+	return [
+		expectDocumentLocation(
+			"LSP definition of a type annotation resolves the type despite a same-name local value",
+			typeAnnotationDefinition,
+			LOCAL_DOCUMENT_URI,
+			personaDeclaration.line,
+			personaDeclaration.character,
+			personaDeclaration.line,
+			personaDeclaration.endCharacter,
+		),
+		expectDocumentLocation(
+			"LSP definition of an enum annotation resolves the enum despite a same-name local value",
+			enumAnnotationDefinition,
+			LOCAL_DOCUMENT_URI,
+			modeDeclaration.line,
+			modeDeclaration.character,
+			modeDeclaration.line,
+			modeDeclaration.endCharacter,
+		),
+		expectDocumentLocation(
+			"LSP definition of a shadowed enum member owner resolves the local value",
+			enumValueDefinition,
+			LOCAL_DOCUMENT_URI,
+			7,
+			localModeStart,
+			7,
+			localModeStart + "Mode".length,
+		),
+		expectDocumentLocation(
+			"LSP definition of a value use resolves the local value instead of the module type",
+			valueUseDefinition,
+			LOCAL_DOCUMENT_URI,
+			6,
+			localPersonaStart,
+			6,
+			localPersonaStart + "Persona".length,
+		),
+		expectDocumentLocation(
+			"LSP definition of a value use resolves the local enum-shadowing value",
+			modeValueUseDefinition,
+			LOCAL_DOCUMENT_URI,
+			7,
+			localModeStart,
+			7,
+			localModeStart + "Mode".length,
+		),
+	];
+};
+
 const UNRESOLVABLE_SOURCE = "const value = unknownSymbol";
 
 const checkUnresolvableDefinition = () => {
@@ -1021,6 +1235,8 @@ export const runLspDefinitionChecks = () => {
 		...checkTypeAndEnumDefinitions(),
 		...checkImportedTypeAndEnumDefinitions(),
 		...checkLocalModuleTypeAndEnumDefinitions(),
+		...checkOwnTypeReferenceDefinitions(),
+		...checkTypeAndValueNamespaceDefinitions(),
 		checkLibraryFunctionShadowedByParameterDefinition(),
 		...checkRecommendationDefinitionRegressions(),
 		...checkPrivateImportDefinition(),

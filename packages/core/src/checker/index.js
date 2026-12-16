@@ -39,6 +39,7 @@ export {
 	makeResolveImportedName,
 } from "./imports.js";
 export {
+	BINDING_NAMESPACE,
 	collectVisibleBindings,
 	resolveVisibleBinding,
 } from "./lexical-scope.js";

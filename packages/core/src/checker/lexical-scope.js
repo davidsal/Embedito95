@@ -6,8 +6,19 @@ import { SCOPE_NODE_TYPES, walk } from "./walk.js";
 
 const WALK_SKIP_KEYS = ["id", "nameIdent"];
 
+export const BINDING_NAMESPACE = {
+	value: "value",
+	type: "type",
+};
+
 const createScope = (parent, location) => {
-	return { parent, location, children: [], bindings: new Map() };
+	return {
+		parent,
+		location,
+		children: [],
+		bindings: new Map(),
+		typeBindings: new Map(),
+	};
 };
 
 const locationContains = (outer, inner) => {
@@ -90,11 +101,30 @@ const createImportBinding = (statement, specifier) => {
 	};
 };
 
+const isTypeNamespaceBinding = (binding) => {
+	return binding.kind === "type" || binding.kind === "enum";
+};
+
 const registerBinding = (scope, binding) => {
 	if (!binding) {
 		return;
 	}
+	if (isTypeNamespaceBinding(binding)) {
+		scope.typeBindings.set(binding.name, binding);
+		return;
+	}
 	scope.bindings.set(binding.name, binding);
+	// Imports may name either a value or a type/enum, so they are visible in
+	// both namespaces while locals still shadow only their own namespace.
+	if (binding.kind === "import") {
+		scope.typeBindings.set(binding.name, binding);
+	}
+};
+
+const getNamespaceBindings = (scope, namespace) => {
+	return namespace === BINDING_NAMESPACE.type
+		? scope.typeBindings
+		: scope.bindings;
 };
 
 const currentScope = (scopeStack) => {
@@ -214,6 +244,11 @@ const collectScopeChainBindings = (scope, bindings) => {
 				bindings.set(name, binding);
 			}
 		}
+		for (const [name, binding] of current.typeBindings) {
+			if (!bindings.has(name)) {
+				bindings.set(name, binding);
+			}
+		}
 		current = current.parent;
 	}
 	return bindings;
@@ -229,12 +264,17 @@ export const collectVisibleBindings = (ast, location) => {
 	return [...collectScopeChainBindings(scope, new Map()).values()];
 };
 
-export const resolveVisibleBinding = (ast, name, location) => {
+export const resolveVisibleBinding = (
+	ast,
+	name,
+	location,
+	namespace = BINDING_NAMESPACE.value,
+) => {
 	const rootScope = buildScopeTree(ast);
 	const scope = findInnermostScope(rootScope, location);
 	let current = scope;
 	while (current) {
-		const binding = current.bindings.get(name);
+		const binding = getNamespaceBindings(current, namespace).get(name);
 		if (binding) {
 			return binding;
 		}

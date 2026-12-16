@@ -3,19 +3,21 @@ import { dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
 	AST_NODE,
+	BINDING_NAMESPACE,
 	loadLocalModules,
 	parse,
 	resolveVisibleBinding,
 	tokenize,
 	UTF8,
 } from "embedito95-core";
-import { findIdentifierAt, findTypeReferenceAt } from "../hover/ast-finders.js";
+import { findIdentifierAt } from "../hover/ast-finders.js";
 import {
 	findProjectRoot,
 	loadLibrariesFromContext,
 	withLocalModules,
 } from "../shared/libraries.js";
 import { isInLocation } from "../shared/location.js";
+import { findTypeReferenceAt } from "../shared/type-references.js";
 
 const getDocumentPath = (document) => {
 	try {
@@ -193,11 +195,43 @@ const resolveTypeReferenceDefinition = (context) => {
 		context.syntaxTree,
 		typeReference.name,
 		typeReference.loc,
+		BINDING_NAMESPACE.type,
 	);
 	if (!binding || !isTypeBinding(binding)) {
 		return null;
 	}
 	return resolveBindingLocation(context, binding);
+};
+
+const isTypeReferenceAtCursor = (context) => {
+	return Boolean(
+		findTypeReferenceAt(context.syntaxTree, context.line, context.column),
+	);
+};
+
+const resolveIdentifierDefinition = (context, identifier) => {
+	if (!identifier || identifier.memberExpression) {
+		return null;
+	}
+	const valueBinding = resolveVisibleBinding(
+		context.syntaxTree,
+		identifier.name,
+		identifier.loc,
+		BINDING_NAMESPACE.value,
+	);
+	if (valueBinding) {
+		return resolveBindingLocation(context, valueBinding);
+	}
+	const typeBinding = resolveVisibleBinding(
+		context.syntaxTree,
+		identifier.name,
+		identifier.loc,
+		BINDING_NAMESPACE.type,
+	);
+	if (!typeBinding || !isTypeBinding(typeBinding)) {
+		return null;
+	}
+	return resolveBindingLocation(context, typeBinding);
 };
 
 const resolveIdentifierImport = (context) => {
@@ -235,16 +269,9 @@ export const onDefinition = (requestParameters, documents) => {
 	if (importLocation) {
 		return importLocation;
 	}
-	const identifier = findIdentifierAt(syntaxTree, context.line, context.column);
-	if (identifier && !identifier.memberExpression) {
-		const binding = resolveVisibleBinding(
-			syntaxTree,
-			identifier.name,
-			identifier.loc,
-		);
-		if (binding) {
-			return resolveBindingLocation(context, binding);
-		}
+	if (isTypeReferenceAtCursor(context)) {
+		return resolveTypeReferenceDefinition(context);
 	}
-	return resolveTypeReferenceDefinition(context);
+	const identifier = findIdentifierAt(syntaxTree, context.line, context.column);
+	return resolveIdentifierDefinition(context, identifier);
 };

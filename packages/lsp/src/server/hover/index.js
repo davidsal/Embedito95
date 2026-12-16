@@ -1,6 +1,7 @@
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+	BINDING_NAMESPACE,
 	collectImportAliases,
 	collectImportOrigins,
 	collectNullNarrowing,
@@ -184,11 +185,20 @@ const resolveContextBinding = (context) => {
 	if (!context.identifier || context.identifier.memberExpression) {
 		return null;
 	}
-	const binding = resolveVisibleBinding(
+	let binding = resolveVisibleBinding(
 		context.syntaxTree,
 		context.name,
 		context.identifier.loc,
+		BINDING_NAMESPACE.value,
 	);
+	if (!binding) {
+		binding = resolveVisibleBinding(
+			context.syntaxTree,
+			context.name,
+			context.identifier.loc,
+			BINDING_NAMESPACE.type,
+		);
+	}
 	// Imported names keep their library/member hover path; only local and
 	// parameter bindings need the lexical declaration override here.
 	if (!binding || binding.kind === "import") {

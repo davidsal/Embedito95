@@ -445,6 +445,27 @@ const captureBuildFailure = async (projectDirectory, entryFile) => {
 	}
 };
 
+const SYMLINK_UNAVAILABLE_CODES = new Set([
+	"EPERM",
+	"EACCES",
+	"ENOSYS",
+	"EOPNOTSUPP",
+	"EINVAL",
+	"EROFS",
+]);
+
+const createSymlinkForCheck = (target, linkPath) => {
+	try {
+		symlinkSync(target, linkPath, "dir");
+		return null;
+	} catch (error) {
+		if (error?.code && SYMLINK_UNAVAILABLE_CODES.has(error.code)) {
+			return error;
+		}
+		throw error;
+	}
+};
+
 const checkSymlinkAliasContainment = (temporaryDirectory, projectDirectory) => {
 	const outsideDirectory = join(temporaryDirectory, "outside-module");
 	mkdirSync(outsideDirectory, { recursive: true });
@@ -454,11 +475,17 @@ const checkSymlinkAliasContainment = (temporaryDirectory, projectDirectory) => {
 	writeSource(internalTarget, "item.e95", "export const item = () => {}");
 	const escapedLinkPath = join(projectDirectory, "escaped-link");
 	const internalLinkPath = join(projectDirectory, "src", "alias-link");
-	try {
-		symlinkSync(outsideDirectory, escapedLinkPath, "dir");
-		symlinkSync("link-target", internalLinkPath, "dir");
-	} catch {
-		return [];
+	const symlinkFailure =
+		createSymlinkForCheck(outsideDirectory, escapedLinkPath) ??
+		createSymlinkForCheck("link-target", internalLinkPath);
+	if (symlinkFailure) {
+		return [
+			expectEqual(
+				`LSP symlink alias containment: skipped (symlinks unavailable: ${symlinkFailure.code})`,
+				true,
+				true,
+			),
+		];
 	}
 	updateConfigurationAliases(projectDirectory, {
 		escapedLink: "./escaped-link",
