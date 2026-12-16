@@ -518,10 +518,10 @@ const checkCodegen = async (temporaryDirectory) => {
 			true,
 		),
 		expectEqual(
-			"Object field array literals materialize FlashString elements",
+			"Object field array literals materialize FlashString elements and avoid global F()",
 			generatedSource.includes(
-				'core_array::Array<core_string::String>(core_string::String(text), F("x"))',
-			),
+				'core_array::Array<core_string::String>(core_string::String(text), core_string::String("x"))',
+			) && !generatedSource.includes('F("x")'),
 			true,
 		),
 		expectEqual(

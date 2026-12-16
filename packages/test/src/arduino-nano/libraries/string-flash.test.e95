@@ -5,6 +5,13 @@ const TEXT_PIN = Pin.3
 const TICK_INTERVAL = 10
 const text = "Embedito95 "
 
+type Box = {
+    names: string[]
+}
+
+const box: Box = { names: [text, "x"] }
+const literalBox: Box = { names: ["y", "z"] }
+
 const readFromIndex = (index: u16): u8 => {
     return text[index] as u8
 }
@@ -40,6 +47,9 @@ const animateText = async () => {
 
 const setup = () => {
     setMode(TEXT_PIN, PinMode.OUTPUT)
+    if (box.names.length() == 0 || literalBox.names.length() == 0) {
+        setMode(TEXT_PIN, PinMode.OUTPUT)
+    }
 }
 
 const main = () => {

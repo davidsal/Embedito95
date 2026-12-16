@@ -1,6 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CONFIG_FILE, UTF8 } from "embedito95-core";
+import {
+	CONFIG_FILE,
+	INVALID_CONFIG_JSON_MESSAGE,
+	UTF8,
+} from "embedito95-core";
 import { red, writeErrorLine } from "../../console.js";
 
 export const loadProjectConfiguration = (
@@ -15,7 +19,7 @@ export const loadProjectConfiguration = (
 	try {
 		return JSON.parse(readFileSync(configurationPath, UTF8));
 	} catch {
-		writeErrorLine(`${red("✖")} config.json is not valid JSON`);
+		writeErrorLine(`${red("✖")} ${INVALID_CONFIG_JSON_MESSAGE}`);
 		process.exit(1);
 	}
 };

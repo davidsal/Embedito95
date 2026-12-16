@@ -8,6 +8,7 @@ import {
 	isNumericLiteralExactlyRepresentableInFloat,
 	isNumericLiteralInCxxFloatRange,
 	isObjectShapeType,
+	isStringType,
 	parseArrayType,
 	resolveNumericLiteralRaw,
 } from "../checker/index.js";
@@ -23,6 +24,7 @@ import {
 	renderOptionalZero,
 	resolveOptionalEntry,
 } from "./optional-value.js";
+import { decodeEscapes } from "./rendering.js";
 import {
 	expressionDataType,
 	makeThisFieldResolver,
@@ -118,6 +120,26 @@ const renderTypedObjectValue = (node, typeName, context, lines) => {
 	return `${context.toCType(typeName)}(${context.objectStorageCType(typeName)}${typedLiteral})`;
 };
 
+// At file scope `F("x")` expands to a statement-expression, which AVR rejects
+// outside functions and in template-argument lists. Build the String directly
+// instead; inside a function the regular flash literal stays in ROM.
+const renderGlobalStringLeaf = (elementNode, elementType, context) => {
+	if (
+		context.getCurrentFunctionName?.() ||
+		elementNode?.type !== AST_NODE.literal ||
+		typeof elementNode.value !== "string" ||
+		elementNode.quote === "'" ||
+		!isStringType(getNonNullableType(elementType))
+	) {
+		return null;
+	}
+	const rendered = JSON.stringify(decodeEscapes(elementNode.value));
+	if (!elementNode.value) {
+		return rendered;
+	}
+	return `${context.toCType(DATA_TYPE.string)}(${rendered})`;
+};
+
 // Renders one element of an array literal when building an array that is stored
 // as an object field. An element that is itself an object literal is boxed as
 // its own shared handle (`Object<Point>(Point{…})`).
@@ -125,6 +147,14 @@ const renderArrayElementValue = (elementNode, elementType, context, lines) => {
 	const nestedArrayType = parseArrayType(elementType);
 	if (elementNode?.type === AST_NODE.arrayLiteral && nestedArrayType) {
 		return renderArrayLiteralValue(elementNode, elementType, context, lines);
+	}
+	const globalStringLeaf = renderGlobalStringLeaf(
+		elementNode,
+		elementType,
+		context,
+	);
+	if (globalStringLeaf !== null) {
+		return globalStringLeaf;
 	}
 	if (
 		elementNode?.type === AST_NODE.objectLiteral &&

@@ -17,8 +17,9 @@ export const STRING_METHODS = {
 	push: {
 		returnType: DATA_TYPE.void,
 		params: [{ name: "value", type: DATA_TYPE.char }],
+		mutator: true,
 	},
-	pop: { returnType: DATA_TYPE.void, params: [] },
+	pop: { returnType: DATA_TYPE.void, params: [], mutator: true },
 	getCharacter: {
 		returnType: DATA_TYPE.char,
 		params: [{ name: "index", type: DATA_TYPE.u16 }],
@@ -74,10 +75,12 @@ export const STRING_METHODS = {
 			{ name: "index", type: DATA_TYPE.u16 },
 			{ name: "value", type: DATA_TYPE.char },
 		],
+		mutator: true,
 	},
 	appendText: {
 		returnType: DATA_TYPE.void,
 		params: [{ name: "other", type: DATA_TYPE.string }],
+		mutator: true,
 	},
 	replaceText: {
 		returnType: DATA_TYPE.boolean,
@@ -85,6 +88,7 @@ export const STRING_METHODS = {
 			{ name: "search", type: DATA_TYPE.string },
 			{ name: "replacement", type: DATA_TYPE.string },
 		],
+		mutator: true,
 	},
 	removeRange: {
 		returnType: DATA_TYPE.void,
@@ -92,10 +96,11 @@ export const STRING_METHODS = {
 			{ name: "start", type: DATA_TYPE.u16 },
 			{ name: "end", type: DATA_TYPE.u16 },
 		],
+		mutator: true,
 	},
-	trimWhitespace: { returnType: DATA_TYPE.void, params: [] },
-	toUpperCase: { returnType: DATA_TYPE.void, params: [] },
-	toLowerCase: { returnType: DATA_TYPE.void, params: [] },
+	trimWhitespace: { returnType: DATA_TYPE.void, params: [], mutator: true },
+	toUpperCase: { returnType: DATA_TYPE.void, params: [], mutator: true },
+	toLowerCase: { returnType: DATA_TYPE.void, params: [], mutator: true },
 	// Numeric conversion and buffer copies. The parsers are hand-written and
 	// locale-independent, so they return the same values on every platform. A
 	// parse that finds no number returns zero; `parseInteger` saturates at the
@@ -112,6 +117,7 @@ export const STRING_METHODS = {
 	reserveCapacity: {
 		returnType: DATA_TYPE.void,
 		params: [{ name: "minimumCapacity", type: DATA_TYPE.u16 }],
+		mutator: true,
 	},
 };
 
@@ -125,22 +131,15 @@ export const FLASH_STRING_METHODS = {
 	charAt: STRING_METHODS.charAt,
 };
 
-// Methods that write to the receiver's storage (including capacity). Calling
-// one on a FlashString gets the dedicated read-only diagnostic instead of a
-// generic "not a method" one; read-only String methods that FlashString does
-// not implement stay undefined-method errors.
-export const STRING_MUTATOR_METHODS = new Set([
-	"push",
-	"pop",
-	"setCharacter",
-	"appendText",
-	"replaceText",
-	"removeRange",
-	"trimWhitespace",
-	"toUpperCase",
-	"toLowerCase",
-	"reserveCapacity",
-]);
+// Methods that write to the receiver's storage (including capacity). Derived
+// from the `mutator` flag in the single method table so the diagnostic surface
+// and codegen cannot drift; calling one on a FlashString gets the dedicated
+// read-only diagnostic instead of a generic "not a method" one.
+export const STRING_MUTATOR_METHODS = new Set(
+	Object.entries(STRING_METHODS)
+		.filter(([, method]) => method.mutator === true)
+		.map(([name]) => name),
+);
 
 export const resolveStringMethod = (
 	methodName,

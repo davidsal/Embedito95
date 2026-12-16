@@ -313,8 +313,8 @@
 			"ramMax": 2048
 		},
 		"core/arduino-nano/string-flash.test.e95": {
-			"flash": 7898,
-			"ram": 219,
+			"flash": 9898,
+			"ram": 257,
 			"flashMax": 30720,
 			"ramMax": 2048
 		},
@@ -657,8 +657,8 @@
 			"ramMax": 20480
 		},
 		"core/stm32-bluepill/string-flash.test.e95": {
-			"flash": 13688,
-			"ram": 2316,
+			"flash": 15356,
+			"ram": 2360,
 			"flashMax": 65536,
 			"ramMax": 20480
 		},

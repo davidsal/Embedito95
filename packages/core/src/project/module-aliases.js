@@ -6,7 +6,13 @@ import {
 	relative,
 	resolve,
 } from "node:path";
-import { CONFIG_FILE, ERROR_CODE, PROJECT_TYPE, UTF8 } from "../constants.js";
+import {
+	CONFIG_FILE,
+	ERROR_CODE,
+	INVALID_CONFIG_JSON_MESSAGE,
+	PROJECT_TYPE,
+	UTF8,
+} from "../constants.js";
 
 const DEFAULT_ALIAS_ROOT_DIRECTORY = "src";
 const EMBEDITO95_PACKAGE_PREFIX = "@embedito95/";
@@ -41,15 +47,21 @@ const readAliasesField = (projectRoot) => {
 	if (!existsSync(configurationPath)) {
 		return { aliases: {} };
 	}
-	let configuration;
-	try {
-		configuration = JSON.parse(readFileSync(configurationPath, UTF8));
-	} catch {
+	const readConfiguration = () => {
+		try {
+			return { value: JSON.parse(readFileSync(configurationPath, UTF8)) };
+		} catch {
+			return null;
+		}
+	};
+	const loadedConfiguration = readConfiguration();
+	if (loadedConfiguration === null) {
 		return {
 			aliases: {},
-			error: aliasConfigError("config.json is not valid JSON"),
+			error: aliasConfigError(INVALID_CONFIG_JSON_MESSAGE),
 		};
 	}
+	const configuration = loadedConfiguration.value;
 	if (
 		!configuration ||
 		typeof configuration !== "object" ||

@@ -84,7 +84,7 @@ import { readPanel } from '@panel'
 
 - Only named imports (`{ ... }`); there are no default or namespace imports.
 - `as` renames a binding for the current file.
-- `@/name` and `@name` resolve to `src/name` by default, so modules under `src/` need no configuration. Add `"aliases": { "name": "./path" }` to `config.json` to point other aliases at project paths; an alias that escapes the project root is rejected.
+- `@/name` and `@name` resolve to `src/name` by default, so modules under `src/` need no configuration. Add `"aliases": { "name": "./path" }` to `config.json` to point other aliases at project paths; an alias that escapes the project root is rejected, and a malformed `aliases` field or invalid `config.json` is reported as `error.invalidModuleAliasConfig` for imports that need an alias.
 - `@embedito95/...` names a package and is never treated as a project alias.
 - A module declares its public API with `export`.
 

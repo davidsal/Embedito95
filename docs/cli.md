@@ -289,6 +289,14 @@ always matches the CLI version. Add `--verbose` to see the raw editor output.
 version is fixed by `embedito95Version`, so libraries are not versioned
 separately.
 
+If `config.json` is not valid JSON, the CLI stops with `config.json is not valid JSON`
+and the checker reports `error.invalidModuleAliasConfig` for imports that need an
+alias. The `aliases` field must be an object mapping alias names to paths; an array,
+string or other shape is rejected by the CLI with `Invalid "aliases" in config.json:
+expected an object mapping alias names to paths` and by the checker with
+`error.invalidModuleAliasConfig`. Aliases that normalize to the same name (for
+example `ui` and `@ui`) resolve to the last entry in the map.
+
 ## Toolchain version delegation
 
 When you run a command inside a project, the CLI reads `embedito95Version` from

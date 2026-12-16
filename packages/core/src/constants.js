@@ -388,6 +388,7 @@ export const STATEMENT_TYPES = new Set([
 export const UTF8 = "utf-8";
 export const JSON_INDENTATION = 2;
 export const CONFIG_FILE = "config.json";
+export const INVALID_CONFIG_JSON_MESSAGE = `${CONFIG_FILE} is not valid JSON`;
 export const PROJECT_TYPE = "project";
 export const LIBRARY_PROJECT_TYPE = "library";
 export const CORE_LIBRARIES_DIRECTORY_NAME = "core";
