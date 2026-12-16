@@ -2997,6 +2997,123 @@ const checkTypeReferenceHover = async () => {
 	];
 };
 
+const OWN_TYPE_REFERENCE_HOVER_SOURCE = [
+	"type Persona = { name: string }",
+	"type Wrapper = { owner?: Persona, tags: Persona[] }",
+	"type Box<T = null> = { value: T }",
+	"const list: Persona[] = []",
+	"const task: AsyncTask<Persona> = null",
+	"const nested: AsyncTask<Persona[]> = null",
+	"const maybe: Persona | null = null",
+	"const read = (p: Persona): Persona[] => { return [] }",
+	"const callback: (item: Persona) => Persona = null",
+	"const main = () => {",
+	"    const Persona = 1",
+	"    const shadowList: Persona[] = []",
+	"    return shadowList",
+	"}",
+].join("\n");
+
+const OWN_TYPE_REFERENCE_HOVER_EXPECTED =
+	"```e95\ntype Persona = {\n    name: string\n}\n```";
+
+const checkOwnTypeReferenceHover = async () => {
+	const lines = OWN_TYPE_REFERENCE_HOVER_SOURCE.split("\n");
+	const cases = [
+		{
+			label: "LSP hover of an own type in an optional object field",
+			line: 1,
+			text: "owner?: Persona",
+			cursorText: "Persona",
+			expected: "```e95\nowner: Persona | null\n```",
+		},
+		{
+			label: "LSP hover of an own type in an array object field",
+			line: 1,
+			text: "tags: Persona[]",
+			cursorText: "Persona",
+			expected: "```e95\ntags: Persona[]\n```",
+		},
+		{
+			label: "LSP hover of an own type in an array annotation",
+			line: 3,
+			text: "const list: Persona[]",
+			cursorText: "Persona",
+		},
+		{
+			label: "LSP hover of an own type in a generic argument",
+			line: 4,
+			text: "const task: AsyncTask<Persona>",
+			cursorText: "Persona",
+		},
+		{
+			label: "LSP hover of an own type in a nested generic array",
+			line: 5,
+			text: "const nested: AsyncTask<Persona[]>",
+			cursorText: "Persona",
+		},
+		{
+			label: "LSP hover of an own type in a nullable union",
+			line: 6,
+			text: "const maybe: Persona | null",
+			cursorText: "Persona",
+		},
+		{
+			label: "LSP hover of an own type in a function parameter",
+			line: 7,
+			text: "const read = (p: Persona)",
+			cursorText: "Persona",
+		},
+		{
+			label: "LSP hover of an own type in a function return array",
+			line: 7,
+			text: "): Persona[] =>",
+			cursorText: "Persona",
+		},
+		{
+			label: "LSP hover of an own type in a function type parameter",
+			line: 8,
+			text: "callback: (item: Persona)",
+			cursorText: "Persona",
+		},
+		{
+			label: "LSP hover of an own type in a function type return",
+			line: 8,
+			text: ") => Persona = null",
+			cursorText: "Persona",
+		},
+		{
+			label:
+				"LSP hover of an own type in an array annotation with a shadowing local value",
+			line: 11,
+			text: "const shadowList: Persona[]",
+			cursorText: "Persona",
+		},
+	];
+	const results = [];
+	for (const testCase of cases) {
+		const sourceLine = lines[testCase.line];
+		const segmentStart = sourceLine.indexOf(testCase.text);
+		const position = {
+			line: testCase.line,
+			character: segmentStart + testCase.text.indexOf(testCase.cursorText) + 1,
+		};
+		const hover = await hoverInDocument(
+			DOCUMENT_URI,
+			OWN_TYPE_REFERENCE_HOVER_SOURCE,
+			position,
+		);
+		results.push(
+			expectEqual(
+				testCase.label,
+				hover,
+				testCase.expected ?? OWN_TYPE_REFERENCE_HOVER_EXPECTED,
+			),
+		);
+	}
+	return results;
+};
+
 export const runLspHoverChecks = async () => {
 	return [
 		await checkLocalClosureHover(),
@@ -3051,6 +3168,7 @@ export const runLspHoverChecks = async () => {
 		...(await checkLexicalFunctionShadowingHover()),
 		...(await checkParameterShadowingHover()),
 		...(await checkTypeReferenceHover()),
+		...(await checkOwnTypeReferenceHover()),
 		...(await checkRecommendationShadowHover()),
 		await checkLibraryFieldCompletions(),
 		checkStringMethodNestedDiagnostics(),

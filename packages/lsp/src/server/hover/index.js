@@ -201,11 +201,7 @@ const resolveValueOrTypeBinding = (syntaxTree, name, location) => {
 };
 
 const resolveTypeReferenceBinding = (context) => {
-	const typeReference = findTypeReferenceAt(
-		context.syntaxTree,
-		context.line,
-		context.column,
-	);
+	const typeReference = context.typeReference;
 	if (!typeReference) {
 		return null;
 	}
@@ -241,6 +237,7 @@ const resolveNamedHover = (context) => {
 	const typeReference = context.identifier
 		? null
 		: findTypeReferenceAt(context.syntaxTree, context.line, context.column);
+	context.typeReference = typeReference;
 	context.name = context.identifier
 		? context.identifier.name
 		: (typeReference?.name ??
