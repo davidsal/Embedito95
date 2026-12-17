@@ -1,5 +1,19 @@
 # embedito95-registry
 
+## 0.3.1
+
+### Patch Changes
+
+- d7972f8: Support nullable fields in async task state. A `T | null` local that crosses an `await` keeps the task boxed as `Object<T>`, declarations/for-init/assignments emit typed null payloads, and `Array<T>::null()` represents a null array without allocating storage (distinct from the empty `[]`).
+- 33f5384: Fix relative modules and peripheral singletons. Import aliases resolve to the right module, each module header includes its own libraries, library handles stay `Object<T>` at module level and as parameters, exported `Pin`/`PinMode` constants keep their nominal type, and async functions plus cross-module `await` are lowered to the shared event loop. Serial, SPI and I2C keep one instance per interface and return a safe inactive handle (with `isValid()`) for an invalid selector.
+- 9edd1d5: Fix multitask correctness and codegen portability. The DHT22 library decodes negative temperatures, validates the checksum over the raw bytes and returns `null` outside -40..80 C without allocating on failure; `getFreeHeap` subtracts integer addresses instead of unrelated pointers; the gpio, i2c and canvas headers emit C++11 with single definitions; the checker rejects array literals assigned to non-array types; and the host harnesses link the shared I2C and canvas sources.
+- 48cd963: Add read-only `FlashString` access (`length()`, `charAt()`, `operator[]`) and `@`/`@/` module aliases.
+  
+  - `FlashString` reads bytes from flash without materializing `String` or allocating on the heap, and returns `'\0'` for out-of-range indices.
+  - Checker, codegen and LSP treat unannotated constant string literals as read-only `FlashString`; copies, arguments, returns and assignments materialize `String` explicitly. Exported module literals keep their read-only type.
+  - Module aliases resolve `@display` and `@/display` to `src/display` by default, with configurable `aliases` in `config.json` and rejection of missing or escaping paths.
+  - Scroll patterns use a module-level `const text` from flash with zero allocations per tick.
+
 ## 0.3.0
 
 ### Minor Changes

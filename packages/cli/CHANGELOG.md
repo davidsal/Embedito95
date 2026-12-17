@@ -1,5 +1,36 @@
 # embedito95-cli
 
+## 2.0.0
+
+### Major Changes
+
+- 30ebabf: Remove `this` from the language and make `type` a signatures-only contract. A function member is now a function-pointer field called with explicit arguments, public data is mutated through free functions that receive the handle, and private mutable state is expressed with closure factories. Anonymous objects can carry inline or referenced functions without accessing their own state, function-field signatures are fixed on reassignment, and library handles keep their native `.method()` calls.
+
+### Patch Changes
+
+- fbff41c: Scope-aware LSP completions and go-to-definition. Completions filter user declarations and parameters by the cursor's lexical scope and deduplicate shadowed names; the language server now answers `textDocument/definition` for locals, constants, parameters, imports, shadowed names, functions, aliases and local modules, resolving imports to the library declaration when its source is available. Go-to-definition also resolves `type` and `enum` references in annotations (parameters, returns, object fields, arrays, nullable unions and generic arguments) and `Enum.Member` owners, keeping type and value namespaces separate so a local value never hides a module type; hover resolves the innermost lexical binding (including shadowed functions and parameters) and exposes `AsyncTask.completed`. Completions handle array literal receivers, multiline receivers and template interpolations, unify signature details across methods and library exports, and preserve optional `| null` details; hover applies nullable narrowing. Project diagnostics report a malformed `config.json` globally (even without aliased imports) with the same message as core/CLI, and module alias containment uses `realpath` to reject symlink escapes outside the project root while allowing internal symlinks.
+- d7972f8: Support nullable fields in async task state. A `T | null` local that crosses an `await` keeps the task boxed as `Object<T>`, declarations/for-init/assignments emit typed null payloads, and `Array<T>::null()` represents a null array without allocating storage (distinct from the empty `[]`).
+- 33f5384: Fix relative modules and peripheral singletons. Import aliases resolve to the right module, each module header includes its own libraries, library handles stay `Object<T>` at module level and as parameters, exported `Pin`/`PinMode` constants keep their nominal type, and async functions plus cross-module `await` are lowered to the shared event loop. Serial, SPI and I2C keep one instance per interface and return a safe inactive handle (with `isValid()`) for an invalid selector.
+- c4d8d79: Narrow nullable member paths (`obj.field`, `task.field`) in the checker and C++ codegen, including invalidation on writes, alias/escape tracking and closures, so async task fields and data handles can be used after a `null` check without an explicit cast.
+- a216b14: Infer natural return and declaration types without explicit annotations: `??`, ternary and `if`/`else` branches merge to the wider `i16`/`f32`/`f64` (never `void`, `i8` or a silent `f64`), narrowed member reads keep their declared float width, and a bare `null` initializer requires `T | null`. An anonymous object literal assigned to a nominal type must now be annotated (`const reading: Reading = { ... }`): the checker reports `objectLiteralRequiresAnnotation` instead of converting the shape at runtime, so no extra heap allocation is introduced. `void` results passed as arguments or used in comparisons are reported instead of reaching the C++ compiler.
+- 9edd1d5: Fix multitask correctness and codegen portability. The DHT22 library decodes negative temperatures, validates the checksum over the raw bytes and returns `null` outside -40..80 C without allocating on failure; `getFreeHeap` subtracts integer addresses instead of unrelated pointers; the gpio, i2c and canvas headers emit C++11 with single definitions; the checker rejects array literals assigned to non-array types; and the host harnesses link the shared I2C and canvas sources.
+- 48cd963: Add read-only `FlashString` access (`length()`, `charAt()`, `operator[]`) and `@`/`@/` module aliases.
+  
+  - `FlashString` reads bytes from flash without materializing `String` or allocating on the heap, and returns `'\0'` for out-of-range indices.
+  - Checker, codegen and LSP treat unannotated constant string literals as read-only `FlashString`; copies, arguments, returns and assignments materialize `String` explicitly. Exported module literals keep their read-only type.
+  - Module aliases resolve `@display` and `@/display` to `src/display` by default, with configurable `aliases` in `config.json` and rejection of missing or escaping paths.
+  - Scroll patterns use a module-level `const text` from flash with zero allocations per tick.
+- Updated dependencies [fbff41c]
+- Updated dependencies [30ebabf]
+- Updated dependencies [d7972f8]
+- Updated dependencies [33f5384]
+- Updated dependencies [c4d8d79]
+- Updated dependencies [a216b14]
+- Updated dependencies [9edd1d5]
+- Updated dependencies [48cd963]
+  - embedito95-core@1.0.0
+  - embedito95-registry@0.3.1
+
 ## 1.1.2
 
 ### Patch Changes
